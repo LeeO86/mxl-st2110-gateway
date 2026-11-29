@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
-## [1.0.22] - Unreleased
+## [1.0.22] - 2026-11-29
 
 Built-in PTP locks with PTP over UDP (L4) on an E810 PF.
 
@@ -15,6 +15,10 @@ Built-in PTP locks with PTP over UDP (L4) on an E810 PF.
 ### Added
 
 - `mxl_st2110_gateway_ptp_errors_total{kind="t3_timeout"}`: Delay_Req cycles dropped because no valid TX timestamp (t3) came in time (MTL's `t3 tx timestamp timeout`, from patch 0008, updated every 10 s). Should stay flat; growing means PTP cannot measure the path delay.
+
+### Changed
+
+- The Compose and Kubernetes examples use the `1.0.22` image.
 
 ## [1.0.21] - 2026-11-10
 
