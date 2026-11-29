@@ -289,6 +289,7 @@ namespace
             ptp.domain = 127;
             ptp.syncCount = 100;
             ptp.gmChanges = 1;
+            ptp.errorsT3Timeout = 7;
         }
         in.backend = b;
         in.clock = ops::ClockSample{true, 120, -50, 300};
@@ -431,6 +432,7 @@ TEST_CASE("metrics export covers every §12.1 family in valid exposition format"
     }
 
     CHECK(text.find(R"(group="CAM \"1\"")") != std::string::npos);
+    CHECK(text.find("mxl_st2110_gateway_ptp_errors_total{port=\"p\",kind=\"t3_timeout\"} 7\n") != std::string::npos);
     CHECK(text.find("mxl_st2110_gateway_mtl_simd{level=\"avx512\"} 1\n") != std::string::npos);
     CHECK(text.find("mxl_st2110_gateway_mtl_v210_converter{path=\"avx512\"} 1\n") != std::string::npos);
     // MTL v26.09 has no AVX2 path for the v210 converters: avx2 (an i9-9900K) and none convert scalar.

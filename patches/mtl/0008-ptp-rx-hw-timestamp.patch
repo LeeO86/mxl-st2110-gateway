@@ -1,0 +1,188 @@
+diff --git a/include/mtl_api.h b/include/mtl_api.h
+index 3503b89..775140f 100644
+--- a/include/mtl_api.h
++++ b/include/mtl_api.h
+@@ -1278,8 +1278,18 @@ struct mtl_ptp_status {
+   uint64_t err_timeout;
+   /** The phc2sys service (MTL_FLAG_PHC2SYS_ENABLE) reports the system clock locked. */
+   bool phc2sys_locked;
++  /** Delay_Req cycles dropped because no valid TX timestamp (t3) came in time. */
++  uint64_t err_t3_timeout;
+ };
+ 
++/**
++ * With MTL_FLAG_ENABLE_HW_TIMESTAMP the PTP stack takes t2 (Sync receive time) from the
++ * per-packet RX timestamp of the Sync itself, for L2 and L4 (UDP) PTP, and falls back
++ * to rte_eth_timesync_read_rx_timestamp when the packet has none. Also adds
++ * mtl_ptp_status.err_t3_timeout.
++ */
++#define MTL_HAS_PTP_RX_HW_TIMESTAMP 1
++
+ /**
+  * Read the PTP status of a port. A port without a PTP instance reports active = false.
+  * Lock-free for the caller; safe from any thread.
+diff --git a/lib/src/mt_cni.c b/lib/src/mt_cni.c
+index 9b22901..19ac0b6 100644
+--- a/lib/src/mt_cni.c
++++ b/lib/src/mt_cni.c
+@@ -228,7 +228,7 @@ static int cni_rx_handle(struct mt_cni_entry* cni, struct rte_mbuf* m) {
+   switch (ether_type) {
+     case RTE_ETHER_TYPE_1588:
+       ptp_hdr = rte_pktmbuf_mtod_offset(m, struct mt_ptp_header*, hdr_offset);
+-      mt_ptp_parse(ptp, ptp_hdr, vlan, MT_PTP_L2, m->timesync, NULL);
++      mt_ptp_parse(ptp, ptp_hdr, vlan, MT_PTP_L2, m, NULL);
+       break;
+     case RTE_ETHER_TYPE_ARP:
+       if (mt_has_virtio_user(impl, port)) {
+@@ -251,8 +251,7 @@ static int cni_rx_handle(struct mt_cni_entry* cni, struct rte_mbuf* m) {
+                     src_port == MT_PTP_UDP_GEN_PORT)) { /* ptp pkt*/
+           dbg("%s(%d), ptp msg src_port %u\n", __func__, port, src_port);
+           ptp_hdr = rte_pktmbuf_mtod_offset(m, struct mt_ptp_header*, hdr_offset);
+-          mt_ptp_parse(ptp, ptp_hdr, vlan, MT_PTP_L4, m->timesync,
+-                       (struct mt_ipv4_udp*)ipv4_hdr);
++          mt_ptp_parse(ptp, ptp_hdr, vlan, MT_PTP_L4, m, (struct mt_ipv4_udp*)ipv4_hdr);
+         } else if (dhcp && src_port == MT_DHCP_UDP_SERVER_PORT) { /* dhcp pkt */
+           dhcp_hdr = rte_pktmbuf_mtod_offset(m, struct mt_dhcp_hdr*, hdr_offset);
+           mt_dhcp_parse(impl, dhcp_hdr, port);
+diff --git a/lib/src/mt_main.h b/lib/src/mt_main.h
+index d0b22bf..5809bfd 100644
+--- a/lib/src/mt_main.h
++++ b/lib/src/mt_main.h
+@@ -328,6 +328,9 @@ struct mt_ptp_impl {
+   uint64_t err_tx_sync_total;
+   uint64_t err_result_total;
+   uint64_t err_timeout_total;
++  uint64_t err_t3_timeout_total;
++  /* per-packet rx timestamps not used for t2 (not plausible), reset by the stat dump */
++  uint32_t stat_rx_hw_ts_rejected;
+   uint64_t gm_change_count;
+   bool gm_known;
+   uint8_t gm_identity[8];
+diff --git a/lib/src/mt_ptp.c b/lib/src/mt_ptp.c
+index 74e5f17..1b38017 100644
+--- a/lib/src/mt_ptp.c
++++ b/lib/src/mt_ptp.c
+@@ -454,6 +454,7 @@ static void ptp_status_publish(struct mt_ptp_impl* ptp) {
+   s->err_result = ptp->err_result_total + ptp->stat_result_err;
+   s->err_timeout = ptp->err_timeout_total + ptp->stat_sync_timeout_err;
+   s->phc2sys_locked = ptp->phc2sys_active && ptp->phc2sys.locked;
++  s->err_t3_timeout = ptp->err_t3_timeout_total;
+   rte_smp_wmb();
+   ptp->status_seq++; /* even: consistent */
+   rte_spinlock_unlock(&ptp->status_lock);
+@@ -1013,8 +1014,30 @@ static void ptp_delay_req_handler(void* param) {
+ }
+ #endif
+ 
++/* t2 from the Sync's own rx timestamp (RTE_ETH_RX_OFFLOAD_TIMESTAMP, enabled by
++ * MTL_FLAG_ENABLE_HW_TIMESTAMP). rte_eth_timesync_read_rx_timestamp returns the time of
++ * the last timestamped packet of a queue, and the ice PMD latches that only for L2 PTP
++ * (ethertype 0x88F7): with PTP over UDP it is stale, t2 is garbage, and most Delay_Req
++ * cycles end in "t3 tx timestamp timeout". The per-packet timestamp is raw PHC time like
++ * the timesync API. It is used only if it lies in the recent past of the PHC: anything
++ * else (e.g. a wrong upper half after a PHC step) falls back to the timesync API. */
++static bool ptp_rx_hw_time(struct mt_ptp_impl* ptp, struct rte_mbuf* m, uint64_t* rx_ns) {
++  struct mtl_main_impl* impl = ptp->impl;
++
++  if (ptp->no_timesync || !mt_mbuf_has_hw_time_stamp(impl, m, ptp->port)) return false;
++
++  uint64_t ts = *RTE_MBUF_DYNFIELD(m, impl->dynfield_offset, rte_mbuf_timestamp_t*);
++  uint64_t now = ptp_timesync_read_time(ptp);
++  if (!ts || ts > now || now - ts > MT_PTP_RX_HW_TS_MAX_AGE_NS) {
++    ptp->stat_rx_hw_ts_rejected++;
++    return false;
++  }
++  *rx_ns = ts;
++  return true;
++}
++
+ static int ptp_parse_sync(struct mt_ptp_impl* ptp, struct mt_ptp_sync_msg* msg, bool vlan,
+-                          enum mt_ptp_l_mode mode, uint16_t timesync) {
++                          enum mt_ptp_l_mode mode, struct rte_mbuf* m) {
+   uint64_t rx_ns = 0;
+ #define RX_MAX_DELTA (1 * 1000 * 1000) /* 1ms */
+ 
+@@ -1034,7 +1057,7 @@ static int ptp_parse_sync(struct mt_ptp_impl* ptp, struct mt_ptp_sync_msg* msg,
+     rte_eal_alarm_set(monitor_period_us, ptp_sync_timeout_handler, ptp);
+   }
+ 
+-  ptp_timesync_read_rx_time(ptp, timesync, &rx_ns);
++  if (!ptp_rx_hw_time(ptp, m, &rx_ns)) ptp_timesync_read_rx_time(ptp, m->timesync, &rx_ns);
+ #if MT_PTP_CHECK_HW_SW_DELTA
+   info("%s(%d), t2 hw-sw delta %" PRId64 "\n", __func__, ptp->port,
+        ptp_get_raw_time(ptp) - rx_ns);
+@@ -1509,7 +1532,7 @@ static int ptp_rxq_mbuf_handle(struct mt_ptp_impl* ptp, struct rte_mbuf* m) {
+   ipv4_hdr = rte_pktmbuf_mtod_offset(m, struct mt_ipv4_udp*, hdr_offset);
+   hdr_offset += sizeof(*ipv4_hdr);
+   hdr = rte_pktmbuf_mtod_offset(m, struct mt_ptp_header*, sizeof(struct mt_udp_hdr));
+-  mt_ptp_parse(ptp, hdr, false, MT_PTP_L4, m->timesync, ipv4_hdr);
++  mt_ptp_parse(ptp, hdr, false, MT_PTP_L4, m, ipv4_hdr);
+ 
+   return 0;
+ }
+@@ -1668,6 +1691,10 @@ static int ptp_init(struct mtl_main_impl* impl, struct mt_ptp_impl* ptp,
+     ptp->calibrate_t2_t3 = true;
+     warn("%s(%d), ptp running without timesync support\n", __func__, port);
+   }
++  if (!ptp->no_timesync)
++    info("%s(%d), t2 from %s\n", __func__, port,
++         mt_if_has_offload_timestamp(impl, port) ? "per-packet rx timestamp"
++                                                 : "timesync api (last ptp packet of queue)");
+   if (ptp->bmca) {
+     info("%s(%d), bmca enabled%s\n", __func__, port, ptp->dual ? ", dual-port" : "");
+     rte_eal_alarm_set(NS_PER_S / 1000, ptp_announce_timeout_handler, ptp);
+@@ -1718,7 +1745,7 @@ static int ptp_uinit(struct mtl_main_impl* impl, struct mt_ptp_impl* ptp) {
+ }
+ 
+ int mt_ptp_parse(struct mt_ptp_impl* ptp, struct mt_ptp_header* hdr, bool vlan,
+-                 enum mt_ptp_l_mode mode, uint16_t timesync,
++                 enum mt_ptp_l_mode mode, struct rte_mbuf* m,
+                  struct mt_ipv4_udp* ipv4_hdr) {
+   enum mtl_port port = ptp->port;
+ 
+@@ -1751,7 +1778,7 @@ int mt_ptp_parse(struct mt_ptp_impl* ptp, struct mt_ptp_header* hdr, bool vlan,
+ 
+   switch (hdr->message_type) {
+     case PTP_SYNC:
+-      ptp_parse_sync(ptp, (struct mt_ptp_sync_msg*)hdr, vlan, mode, timesync);
++      ptp_parse_sync(ptp, (struct mt_ptp_sync_msg*)hdr, vlan, mode, m);
+       break;
+     case PTP_FOLLOW_UP:
+       ptp_parse_follow_up(ptp, (struct mt_ptp_follow_up_msg*)hdr);
+@@ -1845,8 +1872,14 @@ static int ptp_stat(void* priv) {
+   }
+   if (ptp->stat_t3_timeout) {
+     err("PTP(%d): t3 tx timestamp timeout %d\n", port, ptp->stat_t3_timeout);
++    ptp->err_t3_timeout_total += ptp->stat_t3_timeout;
+     ptp->stat_t3_timeout = 0;
+   }
++  if (ptp->stat_rx_hw_ts_rejected) {
++    warn("PTP(%d): rx hw timestamp not usable for t2 %u, used the timesync api\n", port,
++         ptp->stat_rx_hw_ts_rejected);
++    ptp->stat_rx_hw_ts_rejected = 0;
++  }
+ 
+   ptp_stat_clear(ptp);
+ 
+diff --git a/lib/src/mt_ptp.h b/lib/src/mt_ptp.h
+index a8a6202..9442bc5 100644
+--- a/lib/src/mt_ptp.h
++++ b/lib/src/mt_ptp.h
+@@ -26,6 +26,8 @@
+ #define MT_PTP_STAT_INTERVAL_US (MT_PTP_STAT_INTERVAL_S * US_PER_S)
+ 
+ #define MT_PTP_RX_BURST_SIZE (4)
++/* a per-packet rx timestamp older than this (or in the future) is not used as t2 */
++#define MT_PTP_RX_HW_TS_MAX_AGE_NS (100 * 1000 * 1000)
+ 
+ enum mt_ptp_msg {
+   PTP_SYNC = 0,
+@@ -121,7 +123,7 @@ int mt_ptp_init(struct mtl_main_impl* impl);
+ int mt_ptp_uinit(struct mtl_main_impl* impl);
+ 
+ int mt_ptp_parse(struct mt_ptp_impl* ptp, struct mt_ptp_header* hdr, bool vlan,
+-                 enum mt_ptp_l_mode mode, uint16_t timesync,
++                 enum mt_ptp_l_mode mode, struct rte_mbuf* m,
+                  struct mt_ipv4_udp* ipv4_hdr);
+ 
+ static inline bool mt_ptp_is_active(struct mtl_main_impl* impl, enum mtl_port port) {
