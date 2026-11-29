@@ -75,6 +75,7 @@ namespace mxlgw::ops
                 out.counter("mxl_st2110_gateway_ptp_errors_total", "PTP errors by kind", with(port, "kind", "tx_sync"), d(p.errorsTxSync));
                 out.counter("mxl_st2110_gateway_ptp_errors_total", "PTP errors by kind", with(port, "kind", "result"), d(p.errorsResult));
                 out.counter("mxl_st2110_gateway_ptp_errors_total", "PTP errors by kind", with(port, "kind", "timeout"), d(p.errorsTimeout));
+                out.counter("mxl_st2110_gateway_ptp_errors_total", "PTP errors by kind", with(port, "kind", "t3_timeout"), d(p.errorsT3Timeout));
             }
             out.counter("mxl_st2110_gateway_ptp_selection_changes_total", "Dual-port BMCA selection changes", {}, d(b.ptpSelectionChanges));
         }

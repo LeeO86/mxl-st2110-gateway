@@ -458,6 +458,21 @@ namespace mxlgw::media
                     {
                         p.flags |= MTL_FLAG_PTP_PI;
                     }
+#if defined(MTL_HAS_PTP_RX_HW_TIMESTAMP)
+                    // Patch 0008: t2 from the Sync's own RX timestamp. The ice PMD's timesync API keeps the RX time
+                    // only of L2 PTP packets; with PTP over UDP t2 was stale ("t3 tx timestamp timeout", no lock).
+                    // PF only: MTL runs timesync (and so disciplines the PHC) only on PFs, and the flag also makes
+                    // media RX timestamps come from the NIC. A NIC without the RX timestamp offload ignores it.
+                    bool allPf = true;
+                    for (std::size_t i = 0; i < _ports.size(); ++i)
+                    {
+                        allPf = allPf && bindMode(i) == "pf";
+                    }
+                    if (allPf)
+                    {
+                        p.flags |= MTL_FLAG_ENABLE_HW_TIMESTAMP;
+                    }
+#endif
                     if (cfg.ptp.mode == config::PtpMode::BuiltinPhc2sys)
                     {
                         p.flags |= MTL_FLAG_PHC2SYS_ENABLE;
@@ -633,6 +648,9 @@ namespace mxlgw::media
                         out.errorsTxSync = s.err_tx_sync;
                         out.errorsResult = s.err_result;
                         out.errorsTimeout = s.err_timeout;
+#if defined(MTL_HAS_PTP_RX_HW_TIMESTAMP)
+                        out.errorsT3Timeout = s.err_t3_timeout;
+#endif
                         st.ptpSelectionChanges = s.selection_changes;
                         st.phc2sysLocked = s.phc2sys_locked;
                     }

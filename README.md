@@ -59,7 +59,7 @@ docker compose up -d
 ```yaml
 services:
   mxl-st2110-gateway:
-    image: ${MXLGW_IMAGE:-ghcr.io/leeo86/mxl-st2110-gateway:1.0.21}
+    image: ${MXLGW_IMAGE:-ghcr.io/leeo86/mxl-st2110-gateway:1.0.22}
     container_name: mxl-st2110-gateway
     restart: unless-stopped
     init: true
@@ -305,6 +305,8 @@ With the **dpdk** backend the container runs as **root with group 1000** (`user:
 
 The UTC offset is only displayed; RTP, MTL and MXL all work on TAI.
 
+PTP over L2 (Ethernet) and over UDP/IPv4 (L4) both work with the built-in modes. When every media port is a PF, MTL takes the Sync receive time from the packet's own NIC timestamp (patch 0008, since 1.0.22). Before 1.0.22 L4 PTP on an E810 PF did not lock (`t3 tx timestamp timeout`, see [Troubleshooting](#troubleshooting-preflight)).
+
 ## Port usage and co-location
 
 Under host networking all containers of a host share one port space.
@@ -435,7 +437,7 @@ Other frequent issues:
 - **Exit 75 `http_listen_failed`**: `NMOS_PORT`, `NMOS_PORT + 1` or `WEB_PORT` is taken (another gateway, mxl-decklink, …); see [Port usage](#port-usage-and-co-location).
 - **`domain_id_mismatch` (error)**: the output domain's `domain_def.json` carries another id than `MXL_OUTPUT_DOMAIN_ID` / the seed-derived id; the file is kept and its id used. Remove the directory (or fix the id) if it belongs to another function.
 - **`mtl_init failed` after `ice_tx_queue_start(): Failed to add lan txq`** and `fallback to tsc as rl init fail` (E810 PF): the NIC rate limiter cannot be set up; MTL's fallback to TSC pacing does not always recover the port. Set `nic.tx_pacing` to `tsc` (`MXLGW_NIC_TX_PACING=tsc`).
-- **`PTP(0): t3 tx timestamp timeout`**, PTP never locks: MTL's PTP gets no TX timestamp from the NIC for its Delay_Req. Use `ptp.mode = external` (`MXLGW_PTP_MODE=external`) with the host's `CLOCK_TAI` disciplined to the same grandmaster as the media network and a kernel TAI offset of 37 s ([tai-offset](#preflight-tai-offset)).
+- **`PTP(0): t3 tx timestamp timeout`**, PTP never locks, offset around 100 ms, negative path delay (`mxl_st2110_gateway_ptp_errors_total{kind="t3_timeout"}` grows): before 1.0.22 this happened with PTP over UDP (L4) on an E810 PF. MTL took the Sync receive time (t2) from the ice PMD's timesync API, which keeps it only for L2 PTP packets, so t2 was an old value. Since 1.0.22 MTL takes t2 from the Sync packet's own NIC timestamp (patch 0008; at start MTL logs `t2 from per-packet rx timestamp` per port). If it still happens, check that MTL logs that line (all media ports must be PFs), and look for `rx hw timestamp not usable for t2`. As a workaround use `ptp.mode = external` (`MXLGW_PTP_MODE=external`) with the host's `CLOCK_TAI` disciplined to the same grandmaster as the media network and a kernel TAI offset of 37 s ([tai-offset](#preflight-tai-offset)).
 
 ## Development
 

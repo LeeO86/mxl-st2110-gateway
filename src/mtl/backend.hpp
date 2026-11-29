@@ -220,6 +220,7 @@ namespace mxlgw::media
         std::uint64_t syncCount = 0;
         std::uint64_t gmChanges = 0;
         std::uint64_t errorsRxSync = 0, errorsTxSync = 0, errorsResult = 0, errorsTimeout = 0;
+        std::uint64_t errorsT3Timeout = 0; // Delay_Req cycles without a TX timestamp (MTL patch 0008)
     };
 
     struct BackendStatus

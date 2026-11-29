@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.0.22] - 2026-11-29
+
+Built-in PTP locks with PTP over UDP (L4) on an E810 PF.
+
+### Fixed
+
+- `ptp.mode` `builtin` / `builtin_phc2sys` with PTP over UDP/IPv4 (L4) on an E810 PF: PTP never locked, the log showed `PTP(0): t3 tx timestamp timeout` on every port every 10 s, offsets of about 100 ms and a negative path delay (a user report; the same symptom on our own hosts in 1.0.2). Cause: MTL read the Sync receive time (t2) with `rte_eth_timesync_read_rx_timestamp`, which in the ice PMD keeps the time only of L2 PTP packets (ethertype 0x88F7). With L4 PTP t2 was an old value, so about half the Delay_Req cycles were dropped (`t3` not after `t2`) and the rest gave wrong offsets. New MTL patch `0008-ptp-rx-hw-timestamp.patch`: the gateway turns on the NIC's RX timestamp for every packet (`MTL_FLAG_ENABLE_HW_TIMESTAMP`) and MTL takes t2 from the Sync packet's own timestamp, for L2 and L4. A timestamp that is not in the last 100 ms of the NIC clock is not used (fallback to the old way, MTL logs `rx hw timestamp not usable for t2` every 10 s). Only with built-in PTP and when every media port is a PF; `ptp.mode = external`, VFs and the kernel backend are unchanged. A NIC without the RX timestamp offload ignores the flag. Side effect: MTL's media RX timestamps (`receive_timestamp`, used to unwrap RTP timestamps on ingest) are now the NIC's receive time instead of the time MTL handled the packet, microseconds earlier; nothing else changes. MTL logs at start which t2 source each port uses (`ptp_init(<port>), t2 from per-packet rx timestamp`). Not yet verified on E810 hardware with L4 PTP (the lab has none).
+
+### Added
+
+- `mxl_st2110_gateway_ptp_errors_total{kind="t3_timeout"}`: Delay_Req cycles dropped because no valid TX timestamp (t3) came in time (MTL's `t3 tx timestamp timeout`, from patch 0008, updated every 10 s). Should stay flat; growing means PTP cannot measure the path delay.
+
+### Changed
+
+- The Compose and Kubernetes examples use the `1.0.22` image.
+
 ## [1.0.21] - 2026-11-10
 
 The NMOS API versions of the ST 2110 node are configurable (for controllers that speak only IS-05 v1.0).

@@ -42,7 +42,7 @@ All `mxl_st2110_gateway_ptp_*` series exist only while MTL runs PTP (`ptp.mode` 
 | `mxl_st2110_gateway_ptp_utc_offset_seconds` | gauge | `port` | UTC offset announced by the grandmaster (display only; never used in the media path) |
 | `mxl_st2110_gateway_ptp_gm_changes_total` | counter | `port` | grandmaster changes seen in Announce messages |
 | `mxl_st2110_gateway_ptp_sync_total` | counter | `port` | Sync messages processed |
-| `mxl_st2110_gateway_ptp_errors_total` | counter | `port, kind` | `kind` = `rx_sync`, `tx_sync`, `result`, `timeout` |
+| `mxl_st2110_gateway_ptp_errors_total` | counter | `port, kind` | `kind` = `rx_sync`, `tx_sync`, `result`, `timeout`, `t3_timeout` (Delay_Req without a TX timestamp in time; since 1.0.22) |
 | `mxl_st2110_gateway_clock_mtl_minus_host_tai_ns` | gauge | [`stat`] | MTL PTP time minus host `CLOCK_TAI` (§5.3); `/readyz` fails beyond `ptp.max_offset_ns` |
 
 ## NIC
