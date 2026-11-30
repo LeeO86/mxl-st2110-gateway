@@ -300,7 +300,7 @@ With the **dpdk** backend the container runs as **root with group 1000** (`user:
 | `ptp.mode` | What happens | Use when |
 |---|---|---|
 | `builtin` (default) | MTL runs PTP on **both** media ports (patched MTL: domain filter, BMCA across ports, per-Announce grandmaster tracking). The host clock is **not touched**: discipline `CLOCK_TAI` separately (step 5 of host preparation). The gateway measures MTL time − host `CLOCK_TAI` every second (`mxl_st2110_gateway_clock_mtl_minus_host_tai_ns`); beyond `ptp.max_offset_ns` it is not ready. | normal and shared hosts, Kubernetes |
-| `builtin_phc2sys` | Additionally MTL steers `CLOCK_REALTIME` to the PHC **without subtracting the UTC offset**: the wall clock shows TAI (37 s ahead of UTC). The kernel TAI offset must be 0 (checked at start), NTP/chrony must be off, `CAP_SYS_TIME` is needed. | dedicated single-purpose appliances only |
+| `builtin_phc2sys` | MTL also steers the NIC clock's frequency (not only its time) and steers `CLOCK_REALTIME` to the PHC **without subtracting the UTC offset**: the wall clock shows TAI (37 s ahead of UTC). The kernel TAI offset must be 0 (checked at start), NTP/chrony must be off, `CAP_SYS_TIME` is needed. | dedicated single-purpose appliances only |
 | `external` | No MTL PTP; the host `CLOCK_TAI` is the only time source. PTP metrics are absent. | VF deployments, hosts already PTP-locked through the kernel; always with the test-only kernel backend |
 
 The UTC offset is only displayed; RTP, MTL and MXL all work on TAI.

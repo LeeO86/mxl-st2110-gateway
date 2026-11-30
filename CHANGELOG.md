@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- `ptp.mode = builtin_phc2sys`: MTL never steered the NIC clock's frequency, only stepped its time at every Sync, because the code that calls `rte_eth_timesync_adjust_freq` is built only when `MTL_HAS_DPDK_TIMESYNC_ADJUST_FREQ` is defined, and only an old MTL DPDK patch for igc defines it. On an E810 whose clock runs a few ppm off, the offset stayed at a few hundred ns between Syncs and MTL never reported a lock. New MTL patch `0009-ptp-phc2sys-steer-nic-frequency.patch` defines it (DPDK 26.07 and the ice PMD have the function): in `builtin_phc2sys` MTL's PI servo now steers the E810 clock's frequency. With dual-port PTP the servos now run on whichever port is selected; before, they ran only on port P, so with port R selected the host clock was not steered at all. `builtin` and `external` are unchanged. Not yet verified on E810 hardware.
+
 ## [1.0.22] - 2026-11-29
 
 Built-in PTP locks with PTP over UDP (L4) on an E810 PF.
