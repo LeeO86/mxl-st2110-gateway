@@ -1,0 +1,30 @@
+diff --git a/lib/src/mt_ptp.c b/lib/src/mt_ptp.c
+index 1b38017..d417850 100644
+--- a/lib/src/mt_ptp.c
++++ b/lib/src/mt_ptp.c
+@@ -13,6 +13,13 @@
+ #include "mt_stat.h"
+ #include "mt_util.h"
+ 
++/* DPDK has rte_eth_timesync_adjust_freq() (experimental) and the ice PMD implements it, but
++ * MTL defines this only in its old igc TSN DPDK patch. Without it phc2sys mode never steers
++ * the NIC clock's frequency, only steps its time at every Sync. */
++#ifndef MTL_HAS_DPDK_TIMESYNC_ADJUST_FREQ
++#define MTL_HAS_DPDK_TIMESYNC_ADJUST_FREQ
++#endif
++
+ #define MT_PTP_USE_TX_TIME_STAMP (1)
+ #define MT_PTP_USE_TX_TIMER (1)
+ #define MT_PTP_CHECK_TX_TIME_STAMP (0)
+@@ -1595,7 +1602,10 @@ static int ptp_init(struct mtl_main_impl* impl, struct mt_ptp_impl* ptp,
+   ptp->use_pi = (impl->user_para.flags & MTL_FLAG_PTP_PI);
+   if (ptp->use_pi)
+     info("%s(%d), use pi controller, kp %e, ki %e\n", __func__, port, ptp->kp, ptp->ki);
+-  if (mt_user_phc2sys_service(impl) && (MTL_PORT_P == port)) phc2sys_init(ptp);
++  /* dual-port PTP: either port can be the selected one that steers the PHC, so both get the
++   * servos; ptp_adjust_delta() runs them only on the selected port */
++  bool dual = (impl->user_para.flags & MTL_FLAG_PTP_DUAL_PORT) && mt_num_ports(impl) > 1;
++  if (mt_user_phc2sys_service(impl) && (MTL_PORT_P == port || dual)) phc2sys_init(ptp);
+ 
+   struct mtl_init_params* p = mt_get_user_params(impl);
+   if (p->flags & MTL_FLAG_PTP_UNICAST_ADDR) {

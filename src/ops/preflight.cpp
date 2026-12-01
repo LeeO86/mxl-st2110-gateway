@@ -353,9 +353,9 @@ namespace mxlgw::ops
             int const tai = kernelTaiOffset();
             if (c.ptp.mode == config::PtpMode::BuiltinPhc2sys)
             {
-                push(out, "tai-offset", tai == 0 ? CheckLevel::Ok : CheckLevel::Fail,
-                     tai == 0 ? std::string("kernel TAI offset 0 (builtin_phc2sys)")
-                              : "ptp.mode = builtin_phc2sys requires kernel TAI offset 0, found " + std::to_string(tai) + " s");
+                // MTL sets it to the grandmaster's UTC offset once PTP runs (patch 0011).
+                push(out, "tai-offset", CheckLevel::Info,
+                     "kernel TAI offset " + std::to_string(tai) + " s; builtin_phc2sys sets it to the grandmaster's UTC offset");
             }
             else
             {

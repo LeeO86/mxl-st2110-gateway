@@ -4,6 +4,7 @@
 #include <arpa/inet.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -476,6 +477,11 @@ namespace mxlgw::media
                     if (cfg.ptp.mode == config::PtpMode::BuiltinPhc2sys)
                     {
                         p.flags |= MTL_FLAG_PHC2SYS_ENABLE;
+#if defined(MTL_HAS_PHC2SYS_UTC)
+                        // Patch 0011: the wall clock stays UTC and MTL keeps the kernel TAI offset at the
+                        // grandmaster's UTC offset, so CLOCK_TAI is PTP time, as with ptp4l + phc2sys -w (§5.2).
+                        p.flags |= MTL_FLAG_PHC2SYS_UTC;
+#endif
                     }
 #if defined(MTL_HAS_PTP_DOMAIN_FILTER)
                     p.flags |= MTL_FLAG_PTP_DOMAIN_FILTER;
@@ -545,6 +551,24 @@ namespace mxlgw::media
                 if (!_ptpBuiltin)
                 {
                     return static_cast<std::int64_t>(taiNowCallback(nullptr));
+                }
+                if (_cfg.ptp.mode == config::PtpMode::BuiltinPhc2sys)
+                {
+                    // mtl_ptp_read_time() answers from a 10 ms cache. Its start point is
+                    // stamped after the NIC clock read, so a slow read leaves it stale, and the
+                    // clock metric swung by up to -29 µs while the clocks were steady (third
+                    // builtin_phc2sys test). _raw reads the NIC clock every time; the min-delay
+                    // sampling then drops slow reads. It reads through port P, which is the
+                    // shared NIC clock here; in plain builtin it would add port P's own rate
+                    // correction, wrong while port R is selected.
+                    // The E810 returns the first of its three register reads, about 1/6 into
+                    // the read; the supervisor takes the middle of its bracket. Shift the value
+                    // to the middle (a third of the read time), else the metric was about
+                    // -1.3 µs off (fourth test). MTL phc2sys_adjust() uses the same 1/6.
+                    auto const before = std::chrono::steady_clock::now();
+                    auto const ptp = static_cast<std::int64_t>(mtl_ptp_read_time_raw(_ctx.mt));
+                    auto const read = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - before).count();
+                    return ptp + read / 3;
                 }
                 return static_cast<std::int64_t>(mtl_ptp_read_time(_ctx.mt));
             }
@@ -652,7 +676,12 @@ namespace mxlgw::media
                         out.errorsT3Timeout = s.err_t3_timeout;
 #endif
                         st.ptpSelectionChanges = s.selection_changes;
-                        st.phc2sysLocked = s.phc2sys_locked;
+                        // only the selected port steers the host clock; before, the last port
+                        // (R, which never steers while P is selected) overwrote it with false
+                        if (s.selected)
+                        {
+                            st.phc2sysLocked = s.phc2sys_locked;
+                        }
                     }
                 }
 #endif

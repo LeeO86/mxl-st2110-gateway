@@ -1,0 +1,67 @@
+diff --git a/lib/src/mt_main.h b/lib/src/mt_main.h
+index 5809bfd..cfb3cb7 100644
+--- a/lib/src/mt_main.h
++++ b/lib/src/mt_main.h
+@@ -241,6 +241,7 @@ struct mt_ptp_impl {
+   bool t2_vlan;
+   uint16_t t2_sequence_id;
+   enum mt_ptp_l_mode t2_mode;
++  int64_t t2_correction; /* Sync correctionField in ns, added to t1 */
+   uint64_t t3;
+   uint16_t t3_sequence_id;
+   uint64_t t4;
+diff --git a/lib/src/mt_ptp.c b/lib/src/mt_ptp.c
+index d417850..1c253e3 100644
+--- a/lib/src/mt_ptp.c
++++ b/lib/src/mt_ptp.c
+@@ -635,6 +635,12 @@ static void ptp_expect_result_clear(struct mt_ptp_impl* ptp) {
+   ptp->expect_result_start_ns = 0;
+ }
+ 
++/* correctionField: signed nanoseconds * 2^16. Shift it as a signed value, or a negative
++ * correction (allowed, e.g. from an asymmetry setting) becomes about 2^48 ns. */
++static inline int64_t ptp_correction_ns(uint64_t field) {
++  return (int64_t)be64toh(field) >> 16;
++}
++
+ static void ptp_t_result_clear(struct mt_ptp_impl* ptp) {
+   ptp->t1 = 0;
+   ptp->t2 = 0;
+@@ -842,7 +848,6 @@ static int ptp_parse_result(struct mt_ptp_impl* ptp) {
+       ptp->expect_correct_result_sum += correct_delta;
+       ptp->expect_t2_t1_delta_sum += t2_t1_delta;
+       ptp->expect_t4_t3_delta_sum += t4_t3_delta;
+-      ptp->expect_result_sum += delta;
+       if (ptp->expect_result_cnt >= 10) {
+         ptp->expect_result_avg = ptp->expect_result_sum / ptp->expect_result_cnt;
+         ptp->expect_correct_result_avg =
+@@ -1094,6 +1099,9 @@ static int ptp_parse_sync(struct mt_ptp_impl* ptp, struct mt_ptp_sync_msg* msg,
+   ptp->t2_sequence_id = msg->hdr.sequence_id;
+   ptp->t2_vlan = vlan;
+   ptp->t2_mode = mode;
++  /* a transparent clock may put the Sync's residence time here instead of (or as well as)
++   * in the Follow_Up's correctionField; t1 needs both, as in IEEE 1588 11.3.2 */
++  ptp->t2_correction = ptp_correction_ns(msg->hdr.correction_field);
+   dbg("%s(%d), t2 %" PRIu64 ", seq %d, ptp %" PRIu64 "\n", __func__, ptp->port, ptp->t2,
+       ptp->t2_sequence_id, ptp_get_raw_time(ptp));
+   MT_USDT_PTP_MSG(ptp->port, 2, ptp->t2);
+@@ -1108,8 +1116,8 @@ static int ptp_parse_follow_up(struct mt_ptp_impl* ptp,
+         ptp->t2_sequence_id);
+     return -EINVAL;
+   }
+-  ptp->t1 = ptp_net_tmstamp_to_ns(&msg->precise_origin_timestamp) +
+-            (be64toh(msg->hdr.correction_field) >> 16);
++  ptp->t1 = ptp_net_tmstamp_to_ns(&msg->precise_origin_timestamp) + ptp->t2_correction +
++            ptp_correction_ns(msg->hdr.correction_field);
+   ptp->t1_domain_number = msg->hdr.domain_number;
+   dbg("%s(%d), t1 %" PRIu64 ", ptp %" PRIu64 "\n", __func__, ptp->port, ptp->t1,
+       ptp_get_raw_time(ptp));
+@@ -1371,7 +1379,7 @@ static int ptp_parse_delay_resp(struct mt_ptp_impl* ptp,
+     return -EIO;
+   }
+   ptp->t4 = ptp_net_tmstamp_to_ns(&msg->receive_timestamp) -
+-            (be64toh(msg->hdr.correction_field) >> 16);
++            ptp_correction_ns(msg->hdr.correction_field);
+   dbg("%s(%d), t4 %" PRIu64 ", seq %d, ptp %" PRIu64 "\n", __func__, ptp->port, ptp->t4,
+       ptp->t3_sequence_id, ptp_get_raw_time(ptp));
+   MT_USDT_PTP_MSG(ptp->port, 4, ptp->t4);
