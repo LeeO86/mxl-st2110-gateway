@@ -1,0 +1,160 @@
+diff --git a/lib/src/mt_main.h b/lib/src/mt_main.h
+index 4002b9b..ea3f0fa 100644
+--- a/lib/src/mt_main.h
++++ b/lib/src/mt_main.h
+@@ -193,7 +193,7 @@ enum mt_ptp_addr_mode {
+ struct mt_pi_servo {
+   double offset[2];
+   double local[2];
+-  double drift;
++  double drift; /* ppb */
+   int count;
+ };
+ 
+@@ -222,6 +222,7 @@ struct mt_ptp_impl {
+ 
+   struct mt_phc2sys_impl phc2sys;
+   bool phc2sys_active;
++  double phc_ppb; /* last frequency the PHC servo set, in ppb (port P holds it for both) */
+   struct mt_pi_servo servo; /* PI for PTP */
+ 
+   struct rte_mempool* mbuf_pool;
+diff --git a/lib/src/mt_ptp.c b/lib/src/mt_ptp.c
+index 1472ef0..8b2351f 100644
+--- a/lib/src/mt_ptp.c
++++ b/lib/src/mt_ptp.c
+@@ -75,6 +75,13 @@ static inline void ptp_timesync_unlock(struct mt_ptp_impl* ptp) { /* todo */
+ }
+ 
+ static inline uint64_t ptp_correct_ts(struct mt_ptp_impl* ptp, uint64_t ts) {
++#ifdef MTL_HAS_DPDK_TIMESYNC_ADJUST_FREQ
++  /* phc2sys mode: the servo steers the PHC itself to the master, so the PHC is the time.
++   * The software rate correction on top of it chased a moving target: it was computed
++   * over intervals cut short by the outlier path, and MTL's time was then off by up to
++   * several hundred us between Syncs. */
++  if (ptp->phc2sys_active) return ts;
++#endif
+   int64_t ts_local_advanced = ts - ptp->last_sync_ts;
+   int64_t ts_ptp_advanced = ptp->coefficient * ts_local_advanced;
+   return ptp->last_sync_ts + ts_ptp_advanced;
+@@ -147,7 +154,8 @@ static inline double pi_sample(struct mt_pi_servo* s, double offset, double loca
+       s->count = 2;
+       break;
+     case 2:
+-      s->drift += (s->offset[1] - s->offset[0]) / (s->local[1] - s->local[0]);
++      /* offsets and local times are in ns: the ratio is ns/ns, the drift is in ppb */
++      s->drift += 1e9 * (s->offset[1] - s->offset[0]) / (s->local[1] - s->local[0]);
+       *state = UNLOCKED;
+       s->count = 3;
+       break;
+@@ -157,16 +165,31 @@ static inline double pi_sample(struct mt_pi_servo* s, double offset, double loca
+       s->count = 4;
+ #endif
+       break;
+-    case 4:
+-      s->drift += 0.7 * offset;
+-      ppb = 0.3 * offset + s->drift;
++    case 4: {
++      /* PI gains as linuxptp's defaults (kp 0.7, ki 0.3, scaled by the sample interval
++       * T). Before: ki 0.7 and kp 0.3 per sample, whatever T; at 8 Syncs/s that rang
++       * with almost no damping (zeta about 0.06), hundreds of us after a start. */
++      double t = (local_ts - s->local[1]) / 1e9;
++      s->local[1] = local_ts;
++      if (t <= 0.0 || t > 4.0) t = 1.0;
++      double kp = RTE_MIN(0.7 * pow(t, -0.3), 0.7 / t);
++      double ki = RTE_MIN(0.3 * pow(t, 0.4), 0.3 / t);
++      s->drift += ki * offset;
++      ppb = kp * offset + s->drift;
+       *state = LOCKED;
+       break;
++    }
+   }
+ 
+   return ppb;
+ }
+ 
++/* Start a servo again from `drift` ppb, the frequency correction now in effect. */
++static void pi_restart(struct mt_pi_servo* s, double drift) {
++  memset(s, 0, sizeof(*s));
++  s->drift = drift;
++}
++
+ static void ptp_adj_system_clock_time(struct mt_ptp_impl* ptp, int64_t delta) {
+   int ret;
+ #ifndef WINDOWSENV
+@@ -282,6 +305,23 @@ static void phc2sys_adjust(struct mt_ptp_impl* ptp) {
+   }
+ #endif
+ 
++#ifndef WINDOWSENV
++  if (!ptp->phc2sys.servo.count) {
++    /* start from the frequency the kernel clock already runs with (e.g. set by a phc2sys
++     * before, or by the other port), as linuxptp does; ADJ_FREQUENCY sets it absolutely */
++    struct timex tx;
++    memset(&tx, 0, sizeof(tx));
++    double now_ppb = 0.0;
++    if (clock_adjtime(CLOCK_REALTIME, &tx) >= 0) {
++      now_ppb = tx.freq / 65.536;
++      if (ptp->phc2sys.realtime_nominal_tick)
++        now_ppb += 1e3 * ptp->phc2sys.realtime_hz *
++                   (tx.tick - ptp->phc2sys.realtime_nominal_tick);
++    }
++    pi_restart(&ptp->phc2sys.servo, -now_ppb); /* the servo's ppb is applied negated */
++  }
++#endif
++
+   ptp_timesync_lock(ptp);
+   shortest_delay = UINT64_MAX;
+   offset = 0;
+@@ -298,7 +338,11 @@ static void phc2sys_adjust(struct mt_ptp_impl* ptp) {
+ 
+       delay = t2_sys - t1_sys;
+       if (shortest_delay > delay) {
+-        t_sys = (t1_sys + t2_sys) / 2;
++        /* ice reads the time as TIME_L, TIME_H, TIME_L again and returns the first TIME_L:
++         * the value is from the middle of the first of three register reads, not from the
++         * middle of the bracket. The middle made CLOCK_REALTIME about one register read
++         * (about 1 us on E810) late. */
++        t_sys = t1_sys + delay / 6;
+         offset = (int64_t)(t_sys - t_phc) + utc_ns;
+         shortest_delay = delay;
+       }
+@@ -563,7 +607,10 @@ static void ptp_adjust_delta(struct mt_ptp_impl* ptp, int64_t delta, bool error_
+   MTL_MAY_UNUSED(error_correct);
+ 
+   if (!ptp_is_selected(ptp)) {
+-    /* dual-port PTP: the other port steers the shared PHC, this one only measures */
++    /* dual-port PTP: the other port steers the shared PHC, this one only measures. Its
++     * servos start again when it is selected, from the frequency then in effect. */
++    ptp->servo.count = 0;
++    ptp->phc2sys.servo.count = 0;
+     ptp->stat_delta_min = RTE_MIN(delta, ptp->stat_delta_min);
+     ptp->stat_delta_max = RTE_MAX(delta, ptp->stat_delta_max);
+     ptp->stat_delta_cnt++;
+@@ -581,6 +628,8 @@ static void ptp_adjust_delta(struct mt_ptp_impl* ptp, int64_t delta, bool error_
+ 
+   if (ptp->phc2sys_active) {
+     if (!error_correct) {
++      struct mt_ptp_impl* primary = mt_get_ptp(ptp->impl, MTL_PORT_P);
++      if (!ptp->servo.count) pi_restart(&ptp->servo, primary ? primary->phc_ppb : 0.0);
+       ppb = pi_sample(&ptp->servo, -1 * delta, ptp->t2, &state);
+ 
+       switch (state) {
+@@ -595,6 +644,7 @@ static void ptp_adjust_delta(struct mt_ptp_impl* ptp, int64_t delta, bool error_
+             err("%s(%d), PHC time adjust failed.\n", __func__, ptp->port_id);
+           break;
+         case LOCKED:
++          if (primary) primary->phc_ppb = ppb;
+           if (!ptp_timesync_adjust_freq(ptp, -1 * (long)(ppb * 65.536), delta))
+             dbg("%s(%d), master offset: %" PRId64 " path delay: %" PRId64
+                 " adjust freq.\n",
+@@ -804,6 +854,9 @@ static int ptp_parse_result(struct mt_ptp_impl* ptp) {
+       expect_delta = ptp->delta_result_sum / ptp->delta_result_cnt * 2;
+       expect_delta = RTE_MAX(expect_delta, 100 * 1000); /* min 100us */
+     }
++    /* phc2sys mode: the servo drives the average delta to about 0, so 2-5 times it was a
++     * few ns and most results counted as errors (thousands in 10 min) */
++    if (ptp->phc2sys_active) expect_delta = RTE_MAX(expect_delta, 10 * 1000);
+     if (abs_delta > expect_delta) {
+ #if MT_PTP_PRINT_ERR_RESULT
+       err("%s(%d), error abs_delta %" PRIu64 "\n", __func__, ptp->port, abs_delta);
