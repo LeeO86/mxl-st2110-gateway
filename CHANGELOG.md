@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-01
+
+### Added
+
+- Log event `nmos_request`: one line per PATCH or POST to the IS-05 Connection API, with the client's address (`client`), `method`, `path` (holds the sender or receiver id) and the response `status`. `nmos_activation` runs later and cannot say who asked, so after an outside change (e.g. a controller re-import) the source was hard to find.
+
+### Changed
+
+- The Compose and Kubernetes examples use the `1.1.1` image.
+
 ## [1.1.0] - 2026-12-01
 
 `ptp.mode = builtin_phc2sys` works on E810: tested on hardware with dual-port PTP (8 Syncs/s), the host clock stays within about 0.15 µs of the 2110 network, starts with one clean step, and a switch between the two PTP legs moves it by less than 0.6 µs.
