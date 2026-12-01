@@ -4,6 +4,7 @@
 #include <arpa/inet.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -560,7 +561,14 @@ namespace mxlgw::media
                     // sampling then drops slow reads. It reads through port P, which is the
                     // shared NIC clock here; in plain builtin it would add port P's own rate
                     // correction, wrong while port R is selected.
-                    return static_cast<std::int64_t>(mtl_ptp_read_time_raw(_ctx.mt));
+                    // The E810 returns the first of its three register reads, about 1/6 into
+                    // the read; the supervisor takes the middle of its bracket. Shift the value
+                    // to the middle (a third of the read time), else the metric was about
+                    // -1.3 µs off (fourth test). MTL phc2sys_adjust() uses the same 1/6.
+                    auto const before = std::chrono::steady_clock::now();
+                    auto const ptp = static_cast<std::int64_t>(mtl_ptp_read_time_raw(_ctx.mt));
+                    auto const read = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - before).count();
+                    return ptp + read / 3;
                 }
                 return static_cast<std::int64_t>(mtl_ptp_read_time(_ctx.mt));
             }
