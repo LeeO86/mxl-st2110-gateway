@@ -4,7 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- `ptp.mode = builtin_phc2sys`: the wall clock now stays UTC. MTL steers `CLOCK_REALTIME` to PTP time minus the grandmaster's UTC offset and sets the kernel TAI offset to that UTC offset (37 s), so `CLOCK_TAI` is PTP time, as with ptp4l + `phc2sys -w` (new MTL patch `0011-phc2sys-utc.patch`, `MTL_FLAG_PHC2SYS_UTC`). Before, the wall clock showed TAI (37 s ahead) and the kernel TAI offset had to be 0; other software on the host that sets the TAI offset to 37 s then made `CLOCK_TAI` 37 s ahead. The preflight check `tai-offset` no longer refuses to start in this mode; it only reports the value.
+
 ### Fixed
+
+- Built-in PTP (`builtin`, `builtin_phc2sys`), new MTL patch `0010-ptp-correction-field-fixes.patch`:
+  - the Sync's correctionField was ignored; only the Follow_Up's was used. A transparent clock that writes the residence time into the Sync made MTL's time late by that time. Both are now added.
+  - a negative correctionField was read as a huge positive value, so that sample was dropped.
+  - the average used to bridge a missed Sync was twice too big (a value was added twice).
+  With boundary clocks only (correction 0) nothing changes.
 
 - `ptp.mode = builtin_phc2sys`: MTL never steered the NIC clock's frequency, only stepped its time at every Sync, because the code that calls `rte_eth_timesync_adjust_freq` is built only when `MTL_HAS_DPDK_TIMESYNC_ADJUST_FREQ` is defined, and only an old MTL DPDK patch for igc defines it. On an E810 whose clock runs a few ppm off, the offset stayed at a few hundred ns between Syncs and MTL never reported a lock. New MTL patch `0009-ptp-phc2sys-steer-nic-frequency.patch` defines it (DPDK 26.07 and the ice PMD have the function): in `builtin_phc2sys` MTL's PI servo now steers the E810 clock's frequency. With dual-port PTP the servos now run on whichever port is selected; before, they ran only on port P, so with port R selected the host clock was not steered at all. `builtin` and `external` are unchanged. Not yet verified on E810 hardware.
 

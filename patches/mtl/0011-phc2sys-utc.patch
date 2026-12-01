@@ -1,0 +1,103 @@
+diff --git a/include/mtl_api.h b/include/mtl_api.h
+index 775140f..4c72c9a 100644
+--- a/include/mtl_api.h
++++ b/include/mtl_api.h
+@@ -512,6 +512,13 @@ enum mtl_init_flag {
+    * mtl_ptp_read_time; the other one only listens. Implies MTL_FLAG_PTP_BMCA.
+    */
+   MTL_FLAG_PTP_DUAL_PORT = (MTL_BIT64(58)),
++  /**
++   * With MTL_FLAG_PHC2SYS_ENABLE: CLOCK_REALTIME follows UTC (PTP time minus the
++   * grandmaster's currentUtcOffset) and the kernel TAI offset is kept at that value, so
++   * CLOCK_TAI is PTP time (like linuxptp phc2sys -w). Without it CLOCK_REALTIME is PTP
++   * time and the kernel TAI offset must be 0. Linux only.
++   */
++  MTL_FLAG_PHC2SYS_UTC = (MTL_BIT64(59)),
+ 
+   /** Debug option to enable dropping some percentage of packets for
+    *  testing redundant video streams only works for video, needs the
+@@ -1290,6 +1297,9 @@ struct mtl_ptp_status {
+  */
+ #define MTL_HAS_PTP_RX_HW_TIMESTAMP 1
+ 
++/** MTL_FLAG_PHC2SYS_UTC is available. */
++#define MTL_HAS_PHC2SYS_UTC 1
++
+ /**
+  * Read the PTP status of a port. A port without a PTP instance reports active = false.
+  * Lock-free for the caller; safe from any thread.
+diff --git a/lib/src/mt_main.h b/lib/src/mt_main.h
+index cfb3cb7..4002b9b 100644
+--- a/lib/src/mt_main.h
++++ b/lib/src/mt_main.h
+@@ -204,6 +204,7 @@ struct mt_phc2sys_impl {
+   int64_t stat_delta_max;
+   bool locked;
+   uint16_t stat_sync_keep;
++  bool utc; /* MTL_FLAG_PHC2SYS_UTC */
+ };
+ 
+ struct mt_ptp_impl {
+diff --git a/lib/src/mt_ptp.c b/lib/src/mt_ptp.c
+index 1c253e3..1472ef0 100644
+--- a/lib/src/mt_ptp.c
++++ b/lib/src/mt_ptp.c
+@@ -246,6 +246,24 @@ static void ptp_adj_system_clock_freq(struct mt_ptp_impl* ptp, double ppb) {
+   }
+ }
+ 
++#ifndef WINDOWSENV
++/* MTL_FLAG_PHC2SYS_UTC: keep the kernel TAI offset at the grandmaster's UTC offset. Read
++ * it on every call (one syscall) so a change by anyone else is put back at once. */
++static void phc2sys_keep_tai_offset(struct mt_ptp_impl* ptp, int utc_offset) {
++  struct timex tx;
++  memset(&tx, 0, sizeof(tx));
++  if (clock_adjtime(CLOCK_REALTIME, &tx) < 0 || tx.tai == utc_offset) return;
++  int old = tx.tai;
++  memset(&tx, 0, sizeof(tx));
++  tx.modes = ADJ_TAI;
++  tx.constant = utc_offset;
++  if (clock_adjtime(CLOCK_REALTIME, &tx) < 0)
++    err("%s(%d), set kernel TAI offset %d fail\n", __func__, ptp->port, utc_offset);
++  else
++    info("%s(%d), kernel TAI offset %d -> %d\n", __func__, ptp->port, old, utc_offset);
++}
++#endif
++
+ static void phc2sys_adjust(struct mt_ptp_impl* ptp) {
+   enum servo_state state = UNLOCKED;
+   double ppb;
+@@ -253,6 +271,16 @@ static void phc2sys_adjust(struct mt_ptp_impl* ptp) {
+   uint64_t t_phc, t1_sys, t2_sys, t_sys, shortest_delay, delay;
+   int64_t offset;
+   int ret;
++  int64_t utc_ns = 0; /* PTP time minus this is the time CLOCK_REALTIME follows */
++
++#ifndef WINDOWSENV
++  if (ptp->phc2sys.utc) {
++    /* the UTC offset comes with the first Announce; do not steer before it */
++    if (ptp->master_utc_offset <= 0) return;
++    phc2sys_keep_tai_offset(ptp, ptp->master_utc_offset);
++    utc_ns = (int64_t)ptp->master_utc_offset * NS_PER_S;
++  }
++#endif
+ 
+   ptp_timesync_lock(ptp);
+   shortest_delay = UINT64_MAX;
+@@ -271,7 +299,7 @@ static void phc2sys_adjust(struct mt_ptp_impl* ptp) {
+       delay = t2_sys - t1_sys;
+       if (shortest_delay > delay) {
+         t_sys = (t1_sys + t2_sys) / 2;
+-        offset = t_sys - t_phc;
++        offset = (int64_t)(t_sys - t_phc) + utc_ns;
+         shortest_delay = delay;
+       }
+     }
+@@ -1534,6 +1562,7 @@ static void phc2sys_init(struct mt_ptp_impl* ptp) {
+   }
+   ptp->phc2sys.locked = false;
+   ptp->phc2sys.stat_sync_keep = 0;
++  ptp->phc2sys.utc = (mt_get_user_params(ptp->impl)->flags & MTL_FLAG_PHC2SYS_UTC) != 0;
+   ptp->phc2sys_active = true;
+   info("%s(%d), succ\n", __func__, ptp->port);
+ }

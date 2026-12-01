@@ -476,6 +476,11 @@ namespace mxlgw::media
                     if (cfg.ptp.mode == config::PtpMode::BuiltinPhc2sys)
                     {
                         p.flags |= MTL_FLAG_PHC2SYS_ENABLE;
+#if defined(MTL_HAS_PHC2SYS_UTC)
+                        // Patch 0011: the wall clock stays UTC and MTL keeps the kernel TAI offset at the
+                        // grandmaster's UTC offset, so CLOCK_TAI is PTP time, as with ptp4l + phc2sys -w (§5.2).
+                        p.flags |= MTL_FLAG_PHC2SYS_UTC;
+#endif
                     }
 #if defined(MTL_HAS_PTP_DOMAIN_FILTER)
                     p.flags |= MTL_FLAG_PTP_DOMAIN_FILTER;

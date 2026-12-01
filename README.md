@@ -300,7 +300,7 @@ With the **dpdk** backend the container runs as **root with group 1000** (`user:
 | `ptp.mode` | What happens | Use when |
 |---|---|---|
 | `builtin` (default) | MTL runs PTP on **both** media ports (patched MTL: domain filter, BMCA across ports, per-Announce grandmaster tracking). The host clock is **not touched**: discipline `CLOCK_TAI` separately (step 5 of host preparation). The gateway measures MTL time − host `CLOCK_TAI` every second (`mxl_st2110_gateway_clock_mtl_minus_host_tai_ns`); beyond `ptp.max_offset_ns` it is not ready. | normal and shared hosts, Kubernetes |
-| `builtin_phc2sys` | MTL also steers the NIC clock's frequency (not only its time) and steers `CLOCK_REALTIME` to the PHC **without subtracting the UTC offset**: the wall clock shows TAI (37 s ahead of UTC). The kernel TAI offset must be 0 (checked at start), NTP/chrony must be off, `CAP_SYS_TIME` is needed. | dedicated single-purpose appliances only |
+| `builtin_phc2sys` | MTL also steers the NIC clock's frequency (not only its time) and steers the host clock: the wall clock (`CLOCK_REALTIME`) to UTC, i.e. PTP time minus the grandmaster's UTC offset, and MTL sets the kernel TAI offset to that UTC offset, so `CLOCK_TAI` is PTP time (like `phc2sys -w`). NTP/chrony and the host's own ptp4l/phc2sys must be off, `CAP_SYS_TIME` is needed, only one gateway per host may use it. | dedicated single-purpose appliances only |
 | `external` | No MTL PTP; the host `CLOCK_TAI` is the only time source. PTP metrics are absent. | VF deployments, hosts already PTP-locked through the kernel; always with the test-only kernel backend |
 
 The UTC offset is only displayed; RTP, MTL and MXL all work on TAI.
@@ -408,7 +408,7 @@ Logs are JSON lines on stdout (`ts`, `level`, `event`, fields; `MXLGW_LOG_FORMAT
 
 <a id="preflight-scan-path"></a>**scan-path** — information about domains found under `mxl.scan_path` (discovered, mirror, conflicts, skipped). A warning if the path does not exist (no discovery) or two domains share an id (both are excluded from resolution).
 
-<a id="preflight-tai-offset"></a>**tai-offset** — the kernel TAI offset (`adjtimex`). With `builtin` / `external` a value of 0 means `CLOCK_TAI` equals UTC: MXL grain indices are off by the leap seconds and replicated flows are misaligned between hosts — configure `ptp4l`/`phc2sys` or chrony with `leapsectz right/UTC`. With `builtin_phc2sys` the offset must be 0 (start refused otherwise).
+<a id="preflight-tai-offset"></a>**tai-offset** — the kernel TAI offset (`adjtimex`). With `builtin` / `external` a value of 0 means `CLOCK_TAI` equals UTC: MXL grain indices are off by the leap seconds and replicated flows are misaligned between hosts — configure `ptp4l`/`phc2sys` or chrony with `leapsectz right/UTC`. With `builtin_phc2sys` the value is only reported: MTL sets it to the grandmaster's UTC offset once PTP runs.
 
 <a id="preflight-http-port"></a>**http-port** — `NMOS_PORT`, `NMOS_PORT + 1` (ST 2110 node) or `WEB_PORT` is already in use (warning; the listener then exits 75), or `NMOS_PORT` equals a default port of mxl-decklink / mxl-fabrics-agent (warning); see [Port usage](#port-usage-and-co-location).
 
