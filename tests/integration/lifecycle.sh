@@ -171,6 +171,9 @@ SENDER=00000000-0000-4000-8000-0000000000f2
 rid=$(nmos_id "$BASE" receivers "PGM V")
 patch_staged "$BASE" receivers "$rid" "{\"sender_id\": \"$SENDER\", \"master_enable\": true, \"activation\": {\"mode\": \"activate_immediate\"},
   \"transport_params\": [{\"mxl_domain_id\": \"$DOMAIN_ID\", \"mxl_flow_id\": \"$FLOW\"}]}"
+# the PATCH is logged with the client's address (nmos_request)
+wait_until 10 "nmos_request logged with the client address" \
+    bash -c "docker logs '$GW' 2>&1 | grep '\"event\":\"nmos_request\"' | grep '$rid/staged' | grep -q '\"client\":\"[0-9a-f.:]'"
 docker restart -t 15 "$GW" >/dev/null
 wait_until 30 "/readyz after the restart" http_ok "$BASE/readyz"
 active=$(json "$BASE/x-nmos/connection/v1.2/single/receivers/$rid/active" '[j["master_enable"], j["transport_params"][0]["mxl_flow_id"], j["sender_id"]]')

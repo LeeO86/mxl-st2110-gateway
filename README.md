@@ -367,7 +367,7 @@ Further rules: the gateway never writes into mirror domains; new flow UUIDs (for
 
 `mxl_st2110_gateway_ingest_worker_loop_seconds` (histogram per ingest essence, since 1.0.14) shows how long each real-time ingest worker is busy per frame or audio block, outside its wait for the next one (Grafana *Ingest* → *Worker busy time p99.9*). Tens of microseconds are normal; milliseconds mean the worker was held up and frames are at risk. The counters that come from MTL's session statistics (`mxl_st2110_gateway_rx_*`, `_tx_frames_total`, `_tx_late_frames_total`) are read by one stats thread every 250 ms, so they can be up to 250 ms old.
 
-Logs are JSON lines on stdout (`ts`, `level`, `event`, fields; `MXLGW_LOG_FORMAT=text` for text) with stable event names (`essence_state`, `nmos_activation`, `mxl_flow_not_found`, `mxl_domain_discovered`, `ptp_gm_changed`, …). MTL and DPDK output is included with `component=mtl` / `dpdk`. The UI shows the last 500 lines.
+Logs are JSON lines on stdout (`ts`, `level`, `event`, fields; `MXLGW_LOG_FORMAT=text` for text) with stable event names (`essence_state`, `nmos_activation`, `nmos_request`, `mxl_flow_not_found`, `mxl_domain_discovered`, `ptp_gm_changed`, …). MTL and DPDK output is included with `component=mtl` / `dpdk`. The UI shows the last 500 lines. To find who changed a connection, look for `nmos_request`: one line per IS-05 PATCH or POST, with the client's address and the path (it holds the sender or receiver id).
 
 ## Limitations
 

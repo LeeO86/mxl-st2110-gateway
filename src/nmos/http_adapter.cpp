@@ -18,17 +18,30 @@ namespace mxlgw::nmosnode
         public:
             bool pertinent(slog::severity level) const override
             {
-                return level >= slog::severities::warning || (level >= slog::severities::info && log::enabled(log::Level::Debug)) ||
-                       (level >= slog::severities::more_info && log::enabled(log::Level::Trace));
+                // more_info always: nmos-cpp's access log (one line per HTTP response) has that level, and
+                // IS-05 changes are logged from it (logConnectionChange); the rest is filtered in log()
+                return level >= slog::severities::more_info;
             }
             void log(slog::log_message const& message) const override
             {
+                auto const level = message.level();
+                if (level < slog::severities::info)
+                {
+                    logConnectionChange(message);
+                    if (!log::enabled(log::Level::Trace))
+                    {
+                        return;
+                    }
+                }
+                else if (level < slog::severities::warning && !log::enabled(log::Level::Debug))
+                {
+                    return;
+                }
                 // DNS-SD browsing repeats the same message every second while no registry is found.
                 if (!_repeats.allow(message.str()))
                 {
                     return;
                 }
-                auto const level = message.level();
                 auto lvl = level >= slog::severities::error ? log::Level::Error : level >= slog::severities::warning ? log::Level::Warn : log::Level::Debug;
                 // nmos-cpp reports this on every discovery round, also with DNS-SD off and a static registry.
                 if (message.str().rfind("Did not discover a suitable Registration API via DNS-SD", 0) == 0)
@@ -39,6 +52,28 @@ namespace mxlgw::nmosnode
             }
 
         private:
+            // Who changed a connection: the IS-05 activation itself (nmos_activation) runs later and no
+            // longer knows the request, so the client address is logged here, from nmos-cpp's access log
+            // line for each PATCH/POST to the Connection API. The path holds the sender or receiver id.
+            static void logConnectionChange(slog::log_message const& message)
+            {
+                auto const categories = nmos::get_categories_stash(message.stream());
+                if (std::find(categories.begin(), categories.end(), nmos::categories::access) == categories.end())
+                {
+                    return;
+                }
+                auto const method = nmos::get_http_method_stash(message.stream());
+                auto const path = utility::us2s(nmos::get_request_uri_stash(message.stream()).path());
+                if ((method != web::http::methods::PATCH && method != web::http::methods::POST) || path.rfind("/x-nmos/connection/", 0) != 0)
+                {
+                    return;
+                }
+                log::info("nmos_request", {{"method", utility::us2s(method)},
+                                           {"path", path},
+                                           {"status", nmos::get_status_code_stash(message.stream())},
+                                           {"client", utility::us2s(nmos::get_remote_address_stash(message.stream(), U("-")))}});
+            }
+
             mutable log::RateLimiter _repeats{std::chrono::seconds(60)};
         };
 
