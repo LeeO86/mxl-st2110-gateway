@@ -4,9 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-01
+
+`ptp.mode = builtin_phc2sys` works on E810: tested on hardware with dual-port PTP (8 Syncs/s), the host clock stays within about 0.15 µs of the 2110 network, starts with one clean step, and a switch between the two PTP legs moves it by less than 0.6 µs.
+
 ### Changed
 
 - `ptp.mode = builtin_phc2sys`: the wall clock now stays UTC. MTL steers `CLOCK_REALTIME` to PTP time minus the grandmaster's UTC offset and sets the kernel TAI offset to that UTC offset (37 s), so `CLOCK_TAI` is PTP time, as with ptp4l + `phc2sys -w` (new MTL patch `0011-phc2sys-utc.patch`, `MTL_FLAG_PHC2SYS_UTC`). Before, the wall clock showed TAI (37 s ahead) and the kernel TAI offset had to be 0; other software on the host that sets the TAI offset to 37 s then made `CLOCK_TAI` 37 s ahead. The preflight check `tai-offset` no longer refuses to start in this mode; it only reports the value.
+- The Compose and Kubernetes examples use the `1.1.0` image.
 
 ### Fixed
 
@@ -24,7 +29,6 @@ All notable changes to this project are documented here. The format follows [Kee
   - at the start the NIC clock swung by up to 1.6 ms for about 15 s, and the host clock followed it (third test): the servo's first frequency guess came from two Syncs only 125 ms apart, so a little noise made it far off. The guess is gone; the servo starts from the frequency in effect. The host clock now waits until the NIC clock is within 1 µs for a second (8 Syncs in a row), then makes one step.
 - `mxl_st2110_gateway_clock_mtl_minus_host_tai_ns` in `builtin_phc2sys` swung by up to −29 µs while the clocks were steady: MTL's `mtl_ptp_read_time()` answers from a 10 ms cache whose start point can be stale. In this mode the gateway now reads the NIC clock directly (`mtl_ptp_read_time_raw()`) and corrects for the E810 returning the first of three register reads (the metric was about −1.3 µs off).
 - `phc2sys_locked` in `/status` (`builtin_phc2sys`) was never true: with dual-port PTP the gateway took the value of the last port (R), which does not steer the host clock while P is selected; it now takes the selected port's. Also, MTL's rule wanted the host clock within 300 ns for 101 samples in a row. Now it is true while the host clock was within 1 µs for 8 samples in a row (a second), and false again after one sample off by more.
-
 - `ptp.mode = builtin_phc2sys`: MTL never steered the NIC clock's frequency, only stepped its time at every Sync, because the code that calls `rte_eth_timesync_adjust_freq` is built only when `MTL_HAS_DPDK_TIMESYNC_ADJUST_FREQ` is defined, and only an old MTL DPDK patch for igc defines it. On an E810 whose clock runs a few ppm off, the offset stayed at a few hundred ns between Syncs and MTL never reported a lock. New MTL patch `0009-ptp-phc2sys-steer-nic-frequency.patch` defines it (DPDK 26.07 and the ice PMD have the function): in `builtin_phc2sys` MTL's PI servo now steers the E810 clock's frequency. With dual-port PTP the servos now run on whichever port is selected; before, they ran only on port P, so with port R selected the host clock was not steered at all. `builtin` and `external` are unchanged. First E810 hardware test (with 0011): MTL locked, offsets ±30 ns; it showed the servo problems fixed in 0012.
 
 ## [1.0.22] - 2026-11-29
