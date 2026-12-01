@@ -551,6 +551,17 @@ namespace mxlgw::media
                 {
                     return static_cast<std::int64_t>(taiNowCallback(nullptr));
                 }
+                if (_cfg.ptp.mode == config::PtpMode::BuiltinPhc2sys)
+                {
+                    // mtl_ptp_read_time() answers from a 10 ms cache. Its start point is
+                    // stamped after the NIC clock read, so a slow read leaves it stale, and the
+                    // clock metric swung by up to -29 µs while the clocks were steady (third
+                    // builtin_phc2sys test). _raw reads the NIC clock every time; the min-delay
+                    // sampling then drops slow reads. It reads through port P, which is the
+                    // shared NIC clock here; in plain builtin it would add port P's own rate
+                    // correction, wrong while port R is selected.
+                    return static_cast<std::int64_t>(mtl_ptp_read_time_raw(_ctx.mt));
+                }
                 return static_cast<std::int64_t>(mtl_ptp_read_time(_ctx.mt));
             }
 

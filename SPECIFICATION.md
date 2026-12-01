@@ -333,7 +333,7 @@ Never subtract or add the UTC offset anywhere in the media path: RTP, MTL and MX
 
 ### 5.3 Clock Supervision
 
-- Every second, sample `d = mtl_ptp_read_time(mt) − clock_gettime(CLOCK_TAI)` (take the min-delay sample of several reads, like MTL `phc2sys_adjust`).
+- Every second, sample `d = mtl_ptp_read_time(mt) − clock_gettime(CLOCK_TAI)` (take the min-delay sample of several reads, like MTL `phc2sys_adjust`). In `builtin_phc2sys` with `mtl_ptp_read_time_raw(mt)`: `mtl_ptp_read_time` answers from a 10 ms cache whose start point can be stale by a slow read.
 - Expose `mxl_st2110_gateway_clock_mtl_minus_host_tai_ns` (gauge) and its 60 s min/max.
 - Thresholds (configurable): `ptp.warn_offset_ns` default 10 000 (10 µs), `ptp.max_offset_ns` default 1 000 000 (1 ms). Above max ⇒ `/readyz` reports not ready (reason `clock_mismatch`) and the UI shows a red banner. Media keeps flowing (no automatic stop).
 - PTP lock state, offset, path delay and grandmaster data come from the patched MTL API (§5.5), per port, plus the port currently selected by the BMCA. Not locked ⇒ not ready (reason `ptp_unlocked`) unless `ptp.require_lock=false`.

@@ -1,5 +1,5 @@
 diff --git a/lib/src/mt_main.h b/lib/src/mt_main.h
-index 4002b9b..ea3f0fa 100644
+index 4002b9b..49fd9bf 100644
 --- a/lib/src/mt_main.h
 +++ b/lib/src/mt_main.h
 @@ -193,7 +193,7 @@ enum mt_ptp_addr_mode {
@@ -11,16 +11,17 @@ index 4002b9b..ea3f0fa 100644
    int count;
  };
  
-@@ -222,6 +222,7 @@ struct mt_ptp_impl {
+@@ -222,6 +222,8 @@ struct mt_ptp_impl {
  
    struct mt_phc2sys_impl phc2sys;
    bool phc2sys_active;
 +  double phc_ppb; /* last frequency the PHC servo set, in ppb (port P holds it for both) */
++  uint32_t phc_near; /* results in a row with the PHC within 1 us of the master */
    struct mt_pi_servo servo; /* PI for PTP */
  
    struct rte_mempool* mbuf_pool;
 diff --git a/lib/src/mt_ptp.c b/lib/src/mt_ptp.c
-index 1472ef0..dc2f62c 100644
+index 1472ef0..6cf0efb 100644
 --- a/lib/src/mt_ptp.c
 +++ b/lib/src/mt_ptp.c
 @@ -75,6 +75,13 @@ static inline void ptp_timesync_unlock(struct mt_ptp_impl* ptp) { /* todo */
@@ -37,17 +38,18 @@ index 1472ef0..dc2f62c 100644
    int64_t ts_local_advanced = ts - ptp->last_sync_ts;
    int64_t ts_ptp_advanced = ptp->coefficient * ts_local_advanced;
    return ptp->last_sync_ts + ts_ptp_advanced;
-@@ -147,7 +154,8 @@ static inline double pi_sample(struct mt_pi_servo* s, double offset, double loca
+@@ -147,7 +154,9 @@ static inline double pi_sample(struct mt_pi_servo* s, double offset, double loca
        s->count = 2;
        break;
      case 2:
 -      s->drift += (s->offset[1] - s->offset[0]) / (s->local[1] - s->local[0]);
-+      /* offsets and local times are in ns: the ratio is ns/ns, the drift is in ppb */
-+      s->drift += 1e9 * (s->offset[1] - s->offset[0]) / (s->local[1] - s->local[0]);
++      /* no drift estimate from the first two samples: they are 125 ms apart (8 Syncs/s),
++       * so each us of noise is 8 ppm of error, and the PHC swung by up to 1.6 ms after a
++       * start. The servo starts from the frequency in effect (pi_restart) instead. */
        *state = UNLOCKED;
        s->count = 3;
        break;
-@@ -157,16 +165,31 @@ static inline double pi_sample(struct mt_pi_servo* s, double offset, double loca
+@@ -157,16 +166,31 @@ static inline double pi_sample(struct mt_pi_servo* s, double offset, double loca
        s->count = 4;
  #endif
        break;
@@ -82,18 +84,21 @@ index 1472ef0..dc2f62c 100644
  static void ptp_adj_system_clock_time(struct mt_ptp_impl* ptp, int64_t delta) {
    int ret;
  #ifndef WINDOWSENV
-@@ -273,6 +296,10 @@ static void phc2sys_adjust(struct mt_ptp_impl* ptp) {
+@@ -273,6 +297,13 @@ static void phc2sys_adjust(struct mt_ptp_impl* ptp) {
    int ret;
    int64_t utc_ns = 0; /* PTP time minus this is the time CLOCK_REALTIME follows */
  
 +  /* steer the host clock only from a PHC whose servo is locked: while it still steps the
 +   * PHC (start, or this port just selected), the host clock keeps its frequency */
 +  if (ptp->servo.count < 4) return;
++  /* and start only once the PHC result was within 1 us for a second (8 Syncs): right
++   * after its step the PHC can still swing, and the host clock followed it */
++  if (!ptp->phc2sys.servo.count && ptp->phc_near < 8) return;
 +
  #ifndef WINDOWSENV
    if (ptp->phc2sys.utc) {
      /* the UTC offset comes with the first Announce; do not steer before it */
-@@ -282,6 +309,23 @@ static void phc2sys_adjust(struct mt_ptp_impl* ptp) {
+@@ -282,6 +313,23 @@ static void phc2sys_adjust(struct mt_ptp_impl* ptp) {
    }
  #endif
  
@@ -117,7 +122,7 @@ index 1472ef0..dc2f62c 100644
    ptp_timesync_lock(ptp);
    shortest_delay = UINT64_MAX;
    offset = 0;
-@@ -298,7 +342,11 @@ static void phc2sys_adjust(struct mt_ptp_impl* ptp) {
+@@ -298,7 +346,11 @@ static void phc2sys_adjust(struct mt_ptp_impl* ptp) {
  
        delay = t2_sys - t1_sys;
        if (shortest_delay > delay) {
@@ -130,7 +135,7 @@ index 1472ef0..dc2f62c 100644
          offset = (int64_t)(t_sys - t_phc) + utc_ns;
          shortest_delay = delay;
        }
-@@ -563,7 +611,10 @@ static void ptp_adjust_delta(struct mt_ptp_impl* ptp, int64_t delta, bool error_
+@@ -563,7 +615,11 @@ static void ptp_adjust_delta(struct mt_ptp_impl* ptp, int64_t delta, bool error_
    MTL_MAY_UNUSED(error_correct);
  
    if (!ptp_is_selected(ptp)) {
@@ -139,10 +144,11 @@ index 1472ef0..dc2f62c 100644
 +     * servos start again when it is selected, from the frequency then in effect. */
 +    ptp->servo.count = 0;
 +    ptp->phc2sys.servo.count = 0;
++    ptp->phc_near = 0;
      ptp->stat_delta_min = RTE_MIN(delta, ptp->stat_delta_min);
      ptp->stat_delta_max = RTE_MAX(delta, ptp->stat_delta_max);
      ptp->stat_delta_cnt++;
-@@ -581,6 +632,8 @@ static void ptp_adjust_delta(struct mt_ptp_impl* ptp, int64_t delta, bool error_
+@@ -581,6 +637,8 @@ static void ptp_adjust_delta(struct mt_ptp_impl* ptp, int64_t delta, bool error_
  
    if (ptp->phc2sys_active) {
      if (!error_correct) {
@@ -151,7 +157,7 @@ index 1472ef0..dc2f62c 100644
        ppb = pi_sample(&ptp->servo, -1 * delta, ptp->t2, &state);
  
        switch (state) {
-@@ -595,6 +648,7 @@ static void ptp_adjust_delta(struct mt_ptp_impl* ptp, int64_t delta, bool error_
+@@ -595,6 +653,7 @@ static void ptp_adjust_delta(struct mt_ptp_impl* ptp, int64_t delta, bool error_
              err("%s(%d), PHC time adjust failed.\n", __func__, ptp->port_id);
            break;
          case LOCKED:
@@ -159,7 +165,15 @@ index 1472ef0..dc2f62c 100644
            if (!ptp_timesync_adjust_freq(ptp, -1 * (long)(ppb * 65.536), delta))
              dbg("%s(%d), master offset: %" PRId64 " path delay: %" PRId64
                  " adjust freq.\n",
-@@ -804,6 +858,9 @@ static int ptp_parse_result(struct mt_ptp_impl* ptp) {
+@@ -603,6 +662,7 @@ static void ptp_adjust_delta(struct mt_ptp_impl* ptp, int64_t delta, bool error_
+             err("%s(%d), PHC freqency adjust failed.\n", __func__, ptp->port_id);
+           break;
+       }
++      ptp->phc_near = labs(delta) < 1000 ? ptp->phc_near + 1 : 0;
+       phc2sys_adjust(ptp);
+     }
+   } else {
+@@ -804,6 +864,9 @@ static int ptp_parse_result(struct mt_ptp_impl* ptp) {
        expect_delta = ptp->delta_result_sum / ptp->delta_result_cnt * 2;
        expect_delta = RTE_MAX(expect_delta, 100 * 1000); /* min 100us */
      }
@@ -169,7 +183,7 @@ index 1472ef0..dc2f62c 100644
      if (abs_delta > expect_delta) {
  #if MT_PTP_PRINT_ERR_RESULT
        err("%s(%d), error abs_delta %" PRIu64 "\n", __func__, ptp->port, abs_delta);
-@@ -820,7 +877,10 @@ static int ptp_parse_result(struct mt_ptp_impl* ptp) {
+@@ -820,7 +883,10 @@ static int ptp_parse_result(struct mt_ptp_impl* ptp) {
        }
        ptp_sync_expect_result(ptp);
  #ifdef MTL_HAS_DPDK_TIMESYNC_ADJUST_FREQ
