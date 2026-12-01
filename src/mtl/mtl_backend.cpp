@@ -676,7 +676,12 @@ namespace mxlgw::media
                         out.errorsT3Timeout = s.err_t3_timeout;
 #endif
                         st.ptpSelectionChanges = s.selection_changes;
-                        st.phc2sysLocked = s.phc2sys_locked;
+                        // only the selected port steers the host clock; before, the last port
+                        // (R, which never steers while P is selected) overwrote it with false
+                        if (s.selected)
+                        {
+                            st.phc2sysLocked = s.phc2sys_locked;
+                        }
                     }
                 }
 #endif
