@@ -4,9 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-01
+
 ### Added
 
 - Log event `nmos_request`: one line per PATCH or POST to the IS-05 Connection API, with the client's address (`client`), `method`, `path` (holds the sender or receiver id) and the response `status`. `nmos_activation` runs later and cannot say who asked, so after an outside change (e.g. a controller re-import) the source was hard to find.
+
+### Changed
+
+- The Compose and Kubernetes examples use the `1.1.1` image.
 
 ## [1.1.0] - 2026-12-01
 
