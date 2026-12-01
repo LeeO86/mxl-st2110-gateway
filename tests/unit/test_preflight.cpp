@@ -130,7 +130,8 @@ TEST_CASE("preflight: wrong driver, no IOMMU, missing caps, phc2sys")
     CHECK(find(r, "cap-sys-time")->level == ops::CheckLevel::Fail);
     CHECK(find(r, "hugepages-free")->level == ops::CheckLevel::Fail);
     CHECK(find(r, "pci-MEDIA_R") == nullptr); // env: resolved at runtime
-    CHECK(find(r, "tai-offset")->level == ops::CheckLevel::Info); // MTL sets it (patch 0011)
+    // MTL sets the kernel TAI offset (patch 0011)
+    CHECK(find(r, "tai-offset")->level == ops::CheckLevel::Info);
 }
 
 TEST_CASE("preflight: kernel and mock backends, ports, domains on tmpfs")
