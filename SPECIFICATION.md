@@ -825,6 +825,8 @@ Implement a minimal registry like mxl-decklink `src/ops/metrics.*` (no external 
 | `mxl_st2110_gateway_rx_leg_seq_lost_total` | counter | essence + `leg` |
 | `mxl_st2110_gateway_ingest_origin_age_ns` | gauge | essence |
 | `mxl_st2110_gateway_ingest_worker_loop_seconds` | histogram | essence (busy time of the ingest worker per frame/block, outside its wait for the next one; buckets 10 µs … 100 ms) |
+| `mxl_st2110_gateway_ingest_audio_commit_age_seconds` | histogram | essence (audio ingest: TAI at each MXL commit − TAI of the end of the block; buckets 0.25 ms … 100 ms; since 1.1.3) |
+| `mxl_st2110_gateway_ingest_audio_commit_age_max_seconds` | gauge | essence (largest of those in the last 10–20 s; since 1.1.3) |
 | `mxl_st2110_gateway_mxl_grains_written_total`, `mxl_st2110_gateway_mxl_samples_written_total`, `mxl_st2110_gateway_mxl_write_errors_total` | counter | essence |
 | `mxl_st2110_gateway_rx_field_parity_corrected_total` | counter | essence (ingest, interlaced: fields written one grain index later so that the first field is on an even index, §5.4) |
 | `mxl_st2110_gateway_mxl_grains_read_total`, `mxl_st2110_gateway_mxl_read_timeouts_total` | counter | essence (`read_timeouts` = grains/blocks with no data by their deadline, §5.7) |

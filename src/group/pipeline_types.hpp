@@ -61,6 +61,11 @@ namespace mxlgw::group
     /// Observations per bucket of workerLoopBoundsNs; the last one counts those above every bound.
     using WorkerLoopBuckets = std::array<std::uint64_t, workerLoopBoundsNs.size() + 1>;
 
+    /// Bucket upper bounds of `mxl_st2110_gateway_ingest_audio_commit_age_seconds`, in ns.
+    inline constexpr std::array<std::int64_t, 12> audioAgeBoundsNs{250'000,   500'000,    1'000'000,  2'000'000,  3'000'000,  5'000'000,
+                                                                   7'500'000, 10'000'000, 15'000'000, 20'000'000, 50'000'000, 100'000'000};
+    using AudioAgeBuckets = std::array<std::uint64_t, audioAgeBoundsNs.size() + 1>;
+
     /// Point-in-time view of one essence for /api/status and /metrics.
     struct EssenceSnapshot
     {
@@ -87,6 +92,11 @@ namespace mxlgw::group
         std::optional<std::int64_t> originAgeNs;
         WorkerLoopBuckets workerLoop{}; // worker busy time per iteration (outside its wait for the next frame)
         std::int64_t workerLoopNs = 0;  // sum of those times
+        // Audio ingest: TAI at each MXL commit minus the TAI of the end of the block committed.
+        bool haveAudioAge = false;
+        AudioAgeBuckets audioAge{};
+        std::int64_t audioAgeNs = 0;    // sum
+        std::int64_t audioAgeMaxNs = 0; // largest of the last 10 to 20 s
 
         // egress
         bool mxlReceiverActive = false;

@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-03
+
+### Added
+
+- Metrics `mxl_st2110_gateway_ingest_audio_commit_age_seconds` (histogram) and `mxl_st2110_gateway_ingest_audio_commit_age_max_seconds` (gauge, the largest of the last 10 to 20 s), per audio ingest essence: TAI at each MXL commit minus the TAI of the end of the block, so how late a reader of the flow can first read those samples. `ingest_origin_age_ns` is the value of the last block at scrape time, so a burst of late blocks (MTL handing over a backlog in microseconds) never showed; a mixer reading the flow saw 7–13 ms spikes while that gauge read about 1 ms. The dashboard has a panel for both.
+
+### Changed
+
+- The Compose and Kubernetes examples use the `1.1.3` image.
+
 ## [1.1.2] - 2026-12-03
 
 ### Fixed
