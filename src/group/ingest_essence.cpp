@@ -856,7 +856,10 @@ namespace mxlgw::group
                 util::pinToCpus(*cpus);
             }
         }
-        util::tryRealtime(10);
+        // Audio above every video worker (video ingest 10, video egress 20): an audio block takes
+        // microseconds, but at equal priority it waited for a whole video frame (SCHED_FIFO does not
+        // preempt), up to the 3-6 ms the video egress takes every 20 ms on the shared app CPUs.
+        util::tryRealtime(_spec.type == config::EssenceType::Audio ? 30 : 10);
         std::unique_lock lock{_mutex};
         auto lastState = steadyNs();
         while (!_stop)

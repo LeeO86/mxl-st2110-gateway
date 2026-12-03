@@ -1175,7 +1175,8 @@ namespace mxlgw::group
                 util::pinToCpus(*cpus);
             }
         }
-        util::tryRealtime(20);
+        // Above the video workers (see IngestEssence::run): it sleeps between blocks and runs microseconds.
+        util::tryRealtime(30);
         // No sync group on this thread (tlsSync stays null): audio readers are polled block by block.
         std::uint64_t seenGeneration = ~std::uint64_t{0};
         std::int64_t lastReconcile = 0;

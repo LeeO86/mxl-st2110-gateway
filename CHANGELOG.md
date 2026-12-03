@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- Audio threads run above video: audio ingest workers and the audio egress worker at `SCHED_FIFO` 30 (were 10 and 20), video and ANC stay at 10 (ingest) and 20 (egress). All media workers share the two `app_cpus`, and `SCHED_FIFO` does not preempt at equal priority, so an audio block (microseconds of work) waited for a whole video frame. On the platform the audio ingest threads waited about 3.3 s per 10 s in total (about 470 µs per block), while the video egress workers held both app CPUs for 3–6 ms every 20 ms; a mixer reading the flow saw 7–13 ms spikes.
 - The Compose and Kubernetes examples use the `1.1.3` image.
 
 ## [1.1.2] - 2026-12-03
