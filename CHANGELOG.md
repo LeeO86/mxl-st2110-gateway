@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-03
+
+### Fixed
+
+- `ptp.mode = builtin_phc2sys`: the kernel reported the host clock as not synchronised although it was (adjtimex `TIME_ERROR`, status `STA_UNSYNC`, maxerror 16 s; node-exporter `node_timex_sync_status` 0, alert `NodeClockNotSynchronising`). MTL's first step (`clock_settime`) makes the kernel mark the clock unsynchronised, and nothing cleared it. Now, while MTL's phc2sys is locked, the gateway clears `STA_UNSYNC` and sets maxerror and esterror to 0 every 2 s, as linuxptp `phc2sys` does (`sysclk_set_sync`). It sets `STA_UNSYNC` again when the lock is lost and when the gateway stops. Only the status and the two error values are written (never the time, the frequency or the TAI offset); the leap bits stay as they are. New log events `sysclk_sync` (`synchronised` true/false, on each change) and `sysclk_sync_failed` (once until a write works again).
+
+### Changed
+
+- The Compose and Kubernetes examples use the `1.1.2` image.
+
 ## [1.1.1] - 2026-12-01
 
 ### Added

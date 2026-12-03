@@ -59,7 +59,7 @@ docker compose up -d
 ```yaml
 services:
   mxl-st2110-gateway:
-    image: ${MXLGW_IMAGE:-ghcr.io/leeo86/mxl-st2110-gateway:1.1.1}
+    image: ${MXLGW_IMAGE:-ghcr.io/leeo86/mxl-st2110-gateway:1.1.2}
     container_name: mxl-st2110-gateway
     restart: unless-stopped
     init: true
@@ -300,7 +300,7 @@ With the **dpdk** backend the container runs as **root with group 1000** (`user:
 | `ptp.mode` | What happens | Use when |
 |---|---|---|
 | `builtin` (default) | MTL runs PTP on **both** media ports (patched MTL: domain filter, BMCA across ports, per-Announce grandmaster tracking). The host clock is **not touched**: discipline `CLOCK_TAI` separately (step 5 of host preparation). The gateway measures MTL time − host `CLOCK_TAI` every second (`mxl_st2110_gateway_clock_mtl_minus_host_tai_ns`); beyond `ptp.max_offset_ns` it is not ready. | normal and shared hosts, Kubernetes |
-| `builtin_phc2sys` | MTL also steers the NIC clock's frequency (not only its time) and steers the host clock: the wall clock (`CLOCK_REALTIME`) to UTC, i.e. PTP time minus the grandmaster's UTC offset, and MTL sets the kernel TAI offset to that UTC offset, so `CLOCK_TAI` is PTP time (like `phc2sys -w`). NTP/chrony and the host's own ptp4l/phc2sys must be off, `CAP_SYS_TIME` is needed, only one gateway per host may use it. | dedicated single-purpose appliances only |
+| `builtin_phc2sys` | MTL also steers the NIC clock's frequency (not only its time) and steers the host clock: the wall clock (`CLOCK_REALTIME`) to UTC, i.e. PTP time minus the grandmaster's UTC offset, and MTL sets the kernel TAI offset to that UTC offset, so `CLOCK_TAI` is PTP time (like `phc2sys -w`). While locked it also tells the kernel that the clock is synchronised (clears `STA_UNSYNC`, as linuxptp `phc2sys` does), so `adjtimex` and node-exporter see the host as synchronised; it marks the clock unsynchronised again when the lock is lost or the gateway stops. NTP/chrony and the host's own ptp4l/phc2sys must be off, `CAP_SYS_TIME` is needed, only one gateway per host may use it. | dedicated single-purpose appliances only |
 | `external` | No MTL PTP; the host `CLOCK_TAI` is the only time source. PTP metrics are absent. | VF deployments, hosts already PTP-locked through the kernel; always with the test-only kernel backend |
 
 The UTC offset is only displayed; RTP, MTL and MXL all work on TAI.

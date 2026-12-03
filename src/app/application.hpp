@@ -27,6 +27,7 @@
 #include "ops/clock_supervisor.hpp"
 #include "ops/http.hpp"
 #include "ops/metrics_export.hpp"
+#include "ops/sysclk_sync.hpp"
 
 namespace mxlgw::app
 {
@@ -127,6 +128,7 @@ namespace mxlgw::app
         std::unique_ptr<group::DomainResolver> _resolver;
         std::unique_ptr<media::MediaBackend> _backend;
         std::unique_ptr<ops::ClockSupervisor> _clock;
+        std::unique_ptr<ops::SysclkSync> _sysclk; // ptp.mode = builtin_phc2sys with MTL PTP only
         std::unique_ptr<group::GroupManager> _groups;
         std::unique_ptr<ConnectionState> _connections;
         std::unique_ptr<ControlQueue> _control;
