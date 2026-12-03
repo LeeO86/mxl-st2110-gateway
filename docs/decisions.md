@@ -260,6 +260,12 @@ Answers to the questions raised while reviewing Draft 1.0 / 1.1. They are folded
 - **Decision:** `node.is04_versions` / `node.is05_versions` (`MXLGW_NODE_IS04_VERSIONS` / `MXLGW_NODE_IS05_VERSIONS`), defaults as before, apply to the ST 2110 node only. The MXL node keeps IS-04 v1.3 / IS-05 v1.1, v1.2, because nmos-cpp lists MXL Senders/Receivers only from IS-04 v1.3 (`node_resources.cpp` l.552-557) and IS-05 v1.2 (`connection_api.cpp` l.91): a shared list without them would hide every MXL resource. A static registry is used at the highest configured IS-04 version (`registry_version`), so the node never registers at a version its own Node API does not offer.
 - **Consequence:** the ST 2110 node can offer IS-05 v1.0 alone. The names keep the requested `node.*` form although only the ST 2110 node uses them; a separate MXL node list can follow if it is ever needed.
 
+### 2026-12-03 — `builtin_phc2sys`: the gateway marks the host clock synchronised
+
+Context: MTL's phc2sys steps `CLOCK_REALTIME` with `clock_settime` at start; the kernel then sets `STA_UNSYNC` and maxerror 16 s (`ntp_clear`) and MTL never clears them, so `adjtimex` reported `TIME_ERROR` on hosts that were within 0.2 µs of PTP. linuxptp `phc2sys` clears them on every update (`clockadj.c` `sysclk_set_sync`).
+Decision: done in the gateway, not as an MTL patch: the housekeeping thread (every 2 s) reads `phc2sys_locked` from the status API (patch 0001) and calls `clock_adjtime(CLOCK_REALTIME)` with only `ADJ_STATUS | ADJ_MAXERROR | ADJ_ESTERROR` (`src/ops/sysclk_sync.cpp`). No MTL rebuild, testable with a fake `clock_adjtime`, and the MTL servo is untouched.
+Consequence: maxerror reaches about 1 ms between writes (the kernel adds 500 µs per second) instead of 0.5 ms with linuxptp's 1 s updates. A step by MTL sets `STA_UNSYNC` for at most 2 s. At shutdown and on lock loss the clock is marked unsynchronised again.
+
 ## Dependencies
 
 | Dependency | Why | License |

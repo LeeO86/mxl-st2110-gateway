@@ -15,6 +15,7 @@ add_executable(unit-tests
     unit/test_domainscan.cpp
     unit/test_flowdef.cpp
     unit/test_ops.cpp
+    unit/test_sysclk_sync.cpp
     unit/test_preflight.cpp
     unit/test_mock_backend.cpp
     unit/test_group.cpp

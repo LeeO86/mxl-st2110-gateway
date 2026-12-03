@@ -115,6 +115,7 @@ add_library(mxlgw-core STATIC
     src/ops/preflight.cpp
     src/ops/statusz.cpp
     src/ops/clock_supervisor.cpp
+    src/ops/sysclk_sync.cpp
     src/ops/metrics_export.cpp
     src/ops/webapi.cpp
 )

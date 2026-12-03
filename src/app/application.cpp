@@ -360,6 +360,10 @@ namespace mxlgw::app
             }
             _clock = std::make_unique<ops::ClockSupervisor>([this] { return _backend->ptpTimeNs(); }, [] { return media::hostTaiNs(); });
             _clock->start();
+            if (cfg.ptp.mode == config::PtpMode::BuiltinPhc2sys && !st.testBackend)
+            {
+                _sysclk = std::make_unique<ops::SysclkSync>();
+            }
             _groups = std::make_unique<group::GroupManager>(cfg.mxlNodeId(), *_backend, *_resolver, _domains, cfg.nic.appCpus);
         }
 
@@ -589,6 +593,11 @@ namespace mxlgw::app
         _domains.clear();
         _instances.clear();
         _backend.reset();
+        // MTL no longer steers the host clock: tell the kernel it is not synchronised any more.
+        if (_sysclk)
+        {
+            _sysclk->release();
+        }
         // 4. with mxl.cleanup_on_exit, remove the gateway's own domains (signal-initiated termination only).
         if (_signalled.load() && _store && _store->snapshot().config.mxl.cleanupOnExit)
         {
@@ -952,6 +961,10 @@ namespace mxlgw::app
                         _st2110Node->updateClock(c);
                     }
                 }
+            }
+            if (_sysclk && _backend)
+            {
+                _sysclk->update(_backend->status().phc2sysLocked);
             }
             std::unique_lock lock{_stopMutex};
             _stopCv.wait_for(lock, std::chrono::seconds(2), [&] { return _stopRequested.load(); });
