@@ -25,9 +25,9 @@
 #include "mxlbridge/instance.hpp"
 #include "nmos/node_api.hpp"
 #include "ops/clock_supervisor.hpp"
-#include "ops/sysclk_sync.hpp"
 #include "ops/http.hpp"
 #include "ops/metrics_export.hpp"
+#include "ops/sysclk_sync.hpp"
 
 namespace mxlgw::app
 {

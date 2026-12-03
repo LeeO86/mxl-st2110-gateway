@@ -22,7 +22,8 @@ namespace
 
         SysclkSync::Adjtime fn()
         {
-            return [this](timex& tx) {
+            return [this](timex& tx)
+            {
                 if (fail)
                 {
                     errno = EPERM;
