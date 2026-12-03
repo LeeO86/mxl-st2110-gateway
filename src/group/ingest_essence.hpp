@@ -90,6 +90,7 @@ namespace mxlgw::group
         void finishRetiredLocked(bool force);
         void publishLocked();
         void noteOrigin(std::int64_t originTai);
+        void noteCommitAge(std::int64_t ageNs);
         void noteRejected();
         void updateStateLocked();
         std::size_t grainBytes() const;
@@ -161,6 +162,12 @@ namespace mxlgw::group
         std::atomic<bool> _haveOriginAge{false};
         std::array<std::atomic<std::uint64_t>, workerLoopBoundsNs.size() + 1> _loopBuckets{};
         std::atomic<std::int64_t> _loopNs{0};
+        std::array<std::atomic<std::uint64_t>, audioAgeBoundsNs.size() + 1> _ageBuckets{};
+        std::atomic<std::int64_t> _ageNs{0};
+        std::atomic<std::int64_t> _ageMaxNs{0};     // current 10 s window
+        std::atomic<std::int64_t> _ageMaxPrevNs{0}; // previous window
+        std::atomic<bool> _haveAudioAge{false};
+        std::int64_t _ageWindowStartNs = 0; // worker only
 
         std::thread _thread;
     };

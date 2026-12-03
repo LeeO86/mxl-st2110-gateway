@@ -737,6 +737,29 @@ namespace mxlgw::group
             _consecutiveRejects = 0;
             done += count;
         }
+        // What a reader of the flow sees: how long after the end of the block it became readable.
+        noteCommitAge(media::hostTaiNs() - timing::taiOfTicks(first + static_cast<std::int64_t>(block.samples), f.sampleRate));
+    }
+
+    void IngestEssence::noteCommitAge(std::int64_t ageNs)
+    {
+        auto const bucket = std::lower_bound(audioAgeBoundsNs.begin(), audioAgeBoundsNs.end(), ageNs) - audioAgeBoundsNs.begin();
+        _ageBuckets[static_cast<std::size_t>(bucket)].fetch_add(1, std::memory_order_relaxed);
+        _ageNs.fetch_add(ageNs, std::memory_order_relaxed);
+        // The largest age per 10 s window; the snapshot shows the larger of this and the last window, so a
+        // scrape every 15 s still sees every spike.
+        auto const now = steadyNs();
+        if (now - _ageWindowStartNs >= 10'000'000'000LL)
+        {
+            _ageMaxPrevNs.store(_ageMaxNs.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            _ageMaxNs.store(ageNs, std::memory_order_relaxed);
+            _ageWindowStartNs = now;
+        }
+        else if (ageNs > _ageMaxNs.load(std::memory_order_relaxed))
+        {
+            _ageMaxNs.store(ageNs, std::memory_order_relaxed);
+        }
+        _haveAudioAge.store(true, std::memory_order_relaxed);
     }
 
     void IngestEssence::processAnc(media::AncReceived const& anc)
@@ -833,7 +856,10 @@ namespace mxlgw::group
                 util::pinToCpus(*cpus);
             }
         }
-        util::tryRealtime(10);
+        // Audio above every video worker (video ingest 10, video egress 20): an audio block takes
+        // microseconds, but at equal priority it waited for a whole video frame (SCHED_FIFO does not
+        // preempt), up to the 3-6 ms the video egress takes every 20 ms on the shared app CPUs.
+        util::tryRealtime(_spec.type == config::EssenceType::Audio ? 30 : 10);
         std::unique_lock lock{_mutex};
         auto lastState = steadyNs();
         while (!_stop)
@@ -943,6 +969,16 @@ namespace mxlgw::group
             s.workerLoop[i] = _loopBuckets[i].load(std::memory_order_relaxed);
         }
         s.workerLoopNs = _loopNs.load(std::memory_order_relaxed);
+        if (_haveAudioAge.load(std::memory_order_relaxed))
+        {
+            s.haveAudioAge = true;
+            for (std::size_t i = 0; i < s.audioAge.size(); ++i)
+            {
+                s.audioAge[i] = _ageBuckets[i].load(std::memory_order_relaxed);
+            }
+            s.audioAgeNs = _ageNs.load(std::memory_order_relaxed);
+            s.audioAgeMaxNs = std::max(_ageMaxNs.load(std::memory_order_relaxed), _ageMaxPrevNs.load(std::memory_order_relaxed));
+        }
         return s;
     }
 }

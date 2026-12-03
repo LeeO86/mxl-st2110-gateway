@@ -31,6 +31,7 @@ METRICS = {
     "mxl_st2110_gateway_nic_tx_bytes_total", "mxl_st2110_gateway_nic_rx_errors_total", "mxl_st2110_gateway_nic_rx_missed_total",
     "mxl_st2110_gateway_essence_state", "mxl_st2110_gateway_rx_frames_total", "mxl_st2110_gateway_rx_leg_packets_total", "mxl_st2110_gateway_rx_packets_total",
     "mxl_st2110_gateway_rx_leg_seq_lost_total", "mxl_st2110_gateway_rx_wrong_payload_type_dropped_total", "mxl_st2110_gateway_ingest_origin_age_ns", "mxl_st2110_gateway_ingest_worker_loop_seconds",
+    "mxl_st2110_gateway_ingest_audio_commit_age_seconds", "mxl_st2110_gateway_ingest_audio_commit_age_max_seconds",
     "mxl_st2110_gateway_mxl_grains_written_total", "mxl_st2110_gateway_mxl_samples_written_total", "mxl_st2110_gateway_mxl_write_errors_total",
     "mxl_st2110_gateway_rx_field_parity_corrected_total",
     "mxl_st2110_gateway_mxl_grains_read_total", "mxl_st2110_gateway_mxl_read_timeouts_total", "mxl_st2110_gateway_mxl_late_reads_total",
@@ -295,6 +296,12 @@ def build():
          "{{group}} / {{essence}}"),
     ], unit="s", min_zero=True,
         description="Time an ingest worker is busy per frame or audio block, outside its wait for the next one. Spikes are stalls of the real-time worker."), 24, 7)
+    L.add(timeseries("Audio commit age", [
+        (f"mxl_st2110_gateway_ingest_audio_commit_age_max_seconds{{{ingest}}}", "{{group}} / {{essence}} max (10-20 s)"),
+        (f"histogram_quantile(0.999, sum by (instance, group, essence, le) (rate(mxl_st2110_gateway_ingest_audio_commit_age_seconds_bucket{{{ingest}}}[$__rate_interval])))",
+         "{{group}} / {{essence}} p99.9"),
+    ], unit="s", min_zero=True,
+        description="Audio ingest: how long after the end of each block it became readable in MXL. A reader (mixer) needs at least the max as its delay."), 24, 7)
 
     # ------------------------------------------------------------------ Egress
     L.row("Egress (MXL → ST 2110)")

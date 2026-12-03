@@ -144,6 +144,19 @@ namespace mxlgw::ops
                 }
                 out.histogram("mxl_st2110_gateway_ingest_worker_loop_seconds", "Ingest worker busy time per iteration (outside its wait for the next frame)", l,
                               bounds, e.workerLoop, static_cast<double>(e.workerLoopNs) / 1e9);
+                if (e.haveAudioAge)
+                {
+                    std::array<double, group::audioAgeBoundsNs.size()> ageBounds{};
+                    for (std::size_t i = 0; i < ageBounds.size(); ++i)
+                    {
+                        ageBounds[i] = static_cast<double>(group::audioAgeBoundsNs[i]) / 1e9;
+                    }
+                    out.histogram("mxl_st2110_gateway_ingest_audio_commit_age_seconds",
+                                  "Audio ingest: TAI at each MXL commit minus the TAI of the end of the block (how late readers can see it)", l, ageBounds,
+                                  e.audioAge, static_cast<double>(e.audioAgeNs) / 1e9);
+                    out.gauge("mxl_st2110_gateway_ingest_audio_commit_age_max_seconds", "Largest audio commit age of the last 10 to 20 s", l,
+                              static_cast<double>(e.audioAgeMaxNs) / 1e9);
+                }
                 return;
             }
             out.counter("mxl_st2110_gateway_mxl_grains_read_total", "MXL grains (or audio blocks) read", l, d(e.grainsRead));
