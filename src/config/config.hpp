@@ -171,6 +171,10 @@ namespace mxlgw::config
         int lcoreCount = 4;
         // MTL data_quota_mbs_per_sch (Mbit/s per scheduler lcore); 0 = MTL's default (~12 TX 1080p per lcore).
         int schQuotaMbs = 0;
+        // MTL_FLAG_DEDICATED_SYS_LCORE: MTL's system tasks (PTP, ARP) get their own lcore, no media session there.
+        bool dedicatedSysLcore = false;
+        // MTL_FLAG_RX_SEPARATE_VIDEO_LCORE: RX video sessions get lcores of their own, no other session there.
+        bool rxSeparateVideoLcore = false;
         TxPacing txPacing = TxPacing::Auto;
         std::string appCpus;
         std::optional<int> hugepageSocket; // nullopt = auto

@@ -76,6 +76,25 @@ TEST_CASE("MTL scheduler quota")
     CHECK_FALSE(parse(j).ok());
 }
 
+TEST_CASE("MTL lcore isolation flags")
+{
+    auto j = testutil::sampleConfig();
+    auto const off = parse(j);
+    REQUIRE(off.ok());
+    CHECK_FALSE(off.config->nic.dedicatedSysLcore); // default off: MTL's layout as before
+    CHECK_FALSE(off.config->nic.rxSeparateVideoLcore);
+    j["nic"]["dedicated_sys_lcore"] = true;
+    j["nic"]["rx_separate_video_lcore"] = true;
+    auto const on = parse(j);
+    INFO(config::formatErrors(on.errors));
+    REQUIRE(on.ok());
+    CHECK(on.config->nic.dedicatedSysLcore);
+    CHECK(on.config->nic.rxSeparateVideoLcore);
+    auto const out = config::toJson(*on.config);
+    CHECK(out["nic"]["dedicated_sys_lcore"] == true);
+    CHECK(out["nic"]["rx_separate_video_lcore"] == true);
+}
+
 TEST_CASE("minimal example is setup mode")
 {
     auto const text = util::readFile(std::string(MXLGW_SOURCE_DIR) + "/config/examples/gateway.minimal.json");

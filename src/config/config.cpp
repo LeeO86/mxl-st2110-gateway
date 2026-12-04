@@ -631,6 +631,8 @@ namespace mxlgw::config
             c.nic.lcores = str(n, "lcores");
             c.nic.lcoreCount = num<int>(n, "lcore_count", c.nic.lcoreCount);
             c.nic.schQuotaMbs = num<int>(n, "sch_quota_mbs", c.nic.schQuotaMbs);
+            c.nic.dedicatedSysLcore = boolean(n, "dedicated_sys_lcore", false);
+            c.nic.rxSeparateVideoLcore = boolean(n, "rx_separate_video_lcore", false);
             c.nic.txPacing =
                 enumFrom<TxPacing>(str(n, "tx_pacing", "auto"), {{"auto", TxPacing::Auto}, {"rl", TxPacing::Rl}, {"tsc", TxPacing::Tsc}}, "tx_pacing");
             c.nic.appCpus = str(n, "app_cpus");
@@ -948,6 +950,8 @@ namespace mxlgw::config
         nic["lcores"] = c.nic.lcores.empty() ? nlohmann::ordered_json(nullptr) : nlohmann::ordered_json(c.nic.lcores);
         nic["lcore_count"] = c.nic.lcoreCount;
         nic["sch_quota_mbs"] = c.nic.schQuotaMbs;
+        nic["dedicated_sys_lcore"] = c.nic.dedicatedSysLcore;
+        nic["rx_separate_video_lcore"] = c.nic.rxSeparateVideoLcore;
         nic["tx_pacing"] = toName(c.nic.txPacing);
         nic["app_cpus"] = c.nic.appCpus.empty() ? nlohmann::ordered_json(nullptr) : nlohmann::ordered_json(c.nic.appCpus);
         nic["hugepage_socket"] = c.nic.hugepageSocket ? nlohmann::ordered_json(*c.nic.hugepageSocket) : nlohmann::ordered_json("auto");

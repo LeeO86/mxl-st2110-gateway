@@ -441,6 +441,16 @@ namespace mxlgw::media
                 {
                     p.data_quota_mbs_per_sch = static_cast<std::uint32_t>(cfg.nic.schQuotaMbs);
                 }
+                // Each takes one more lcore. On the platform, 125 us audio TX shared a scheduler with PTP (up to 2.3 ms
+                // per pass) and the RX video packet path (up to 0.7 ms) and left in bursts of 13 packets.
+                if (cfg.nic.dedicatedSysLcore)
+                {
+                    p.flags |= MTL_FLAG_DEDICATED_SYS_LCORE;
+                }
+                if (cfg.nic.rxSeparateVideoLcore)
+                {
+                    p.flags |= MTL_FLAG_RX_SEPARATE_VIDEO_LCORE;
+                }
                 // auto tries the NIC rate limiter first. On E810 that restarts the port, and when the restart fails
                 // (ice "Failed to add lan txq") MTL's fallback to TSC did not always recover; tsc never tries it.
                 // The kernel backend has no rate limiter (rl would fail): it keeps auto, which is TSC there.
@@ -511,7 +521,9 @@ namespace mxlgw::media
                                        {"tx_pacing", config::toName(cfg.nic.txPacing)},
                                        {"lcores", cfg.nic.lcores},
                                        {"main_lcore", std::to_string(cfg.nic.mainLcore)},
-                                       {"sch_quota_mbs", std::to_string(cfg.nic.schQuotaMbs)}});
+                                       {"sch_quota_mbs", std::to_string(cfg.nic.schQuotaMbs)},
+                                       {"dedicated_sys_lcore", cfg.nic.dedicatedSysLcore ? "true" : "false"},
+                                       {"rx_separate_video_lcore", cfg.nic.rxSeparateVideoLcore ? "true" : "false"}});
                 _ctx.mt = mtl_init(&p);
                 if (_ctx.mt == nullptr)
                 {
