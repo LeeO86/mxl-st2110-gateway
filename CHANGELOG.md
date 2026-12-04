@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.1.4] - 2026-12-04
+
+### Added
+
+- `nic.dedicated_sys_lcore` (`MXLGW_NIC_DEDICATED_SYS_LCORE`) and `nic.rx_separate_video_lcore` (`MXLGW_NIC_RX_SEPARATE_VIDEO_LCORE`), both default `false`: MTL's system tasks (PTP, ARP) and the RX video sessions each get lcores of their own (MTL `MTL_FLAG_DEDICATED_SYS_LCORE`, `MTL_FLAG_RX_SEPARATE_VIDEO_LCORE`), so audio and TX video share the remaining lcore without them. Each takes one more lcore (`nic.lcore_count`). On the platform, 125 µs audio sent with TSC pacing shared one scheduler with PTP (up to 2.3 ms per pass, around PTP sync timeouts) and the RX video packet path (up to 0.7 ms per pass): no packet was lost, but packets left in bursts of up to 13 with gaps of 1–5 ms, and a receiver saw blocks up to 9.6 ms late. `mtl_init` logs both settings.
+
+### Changed
+
+- The Compose and Kubernetes examples use the `1.1.4` image.
+
 ## [1.1.3] - 2026-12-03
 
 ### Added

@@ -496,6 +496,16 @@
           "description": "Data quota of one MTL scheduler lcore in Mbit/s (MTL data_quota_mbs_per_sch): a new session goes to another lcore when it does not fit. 0 = MTL's default (about 12 TX or 8 RX 1080p sessions per lcore, so all sessions of a gateway share one lcore). A 1080p50 session counts about 2700 (TX) or 4000 (RX); 5000 gives each video session its own lcore.",
           "default": 0
         },
+        "dedicated_sys_lcore": {
+          "type": "boolean",
+          "description": "MTL's system tasks (PTP, ARP, the control packets) get an lcore of their own, and no media session runs there (MTL_FLAG_DEDICATED_SYS_LCORE). Takes one more lcore (nic.lcore_count). Use it for 125 us audio: without it, a PTP pass of up to 2 ms holds the audio packets on the same lcore.",
+          "default": false
+        },
+        "rx_separate_video_lcore": {
+          "type": "boolean",
+          "description": "RX video sessions get lcores of their own, and no other session runs there (MTL_FLAG_RX_SEPARATE_VIDEO_LCORE). Takes at least one more lcore (nic.lcore_count). Use it for 125 us audio: without it, the RX video packet path (up to 0.7 ms per pass) holds the audio packets on the same lcore.",
+          "default": false
+        },
         "tx_pacing": {
           "enum": [
             "auto",

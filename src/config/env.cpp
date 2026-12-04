@@ -95,6 +95,8 @@ namespace mxlgw::config
                     {"MXLGW_NIC_LCORES", {}, "/nic/lcores", Kind::NullableString},
                     {"MXLGW_NIC_LCORE_COUNT", {}, "/nic/lcore_count", Kind::Integer},
                     {"MXLGW_NIC_SCH_QUOTA_MBS", {}, "/nic/sch_quota_mbs", Kind::Integer},
+                    {"MXLGW_NIC_DEDICATED_SYS_LCORE", {}, "/nic/dedicated_sys_lcore", Kind::Boolean},
+                    {"MXLGW_NIC_RX_SEPARATE_VIDEO_LCORE", {}, "/nic/rx_separate_video_lcore", Kind::Boolean},
                     {"MXLGW_NIC_TX_PACING", {}, "/nic/tx_pacing", Kind::String},
                     {"MXLGW_NIC_APP_CPUS", {}, "/nic/app_cpus", Kind::NullableString},
                     {"MXLGW_NIC_HUGEPAGE_SOCKET", {}, "/nic/hugepage_socket", Kind::AutoOrInteger},
