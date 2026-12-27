@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -349,6 +351,81 @@ namespace
         {
             return std::make_unique<NotingAudioTx>(inner->createAudioTx(p), readers);
         }
+        std::unique_ptr<media::AncRxSession> createAncRx(media::AncParams const& p) override { return inner->createAncRx(p); }
+        std::unique_ptr<media::AncTxSession> createAncTx(media::AncParams const& p) override { return inner->createAncTx(p); }
+    };
+
+    /// Video receiver driven by the test: handOver() is MTL's frame callback (acquire() on the lcore, then the
+    /// frame is ready for the worker), in the order the test gives.
+    struct ScriptedVideoRx final : media::VideoRxSession
+    {
+        media::VideoRxHandler& handler;
+        std::mutex mutex;
+        std::condition_variable cv;
+        std::deque<media::FrameMeta> ready;
+
+        explicit ScriptedVideoRx(media::VideoRxHandler& h)
+            : handler(h)
+        {}
+
+        void handOver(util::Rational rate, std::uint64_t index, bool complete)
+        {
+            media::FrameMeta meta;
+            meta.rtpTimestamp = timing::rtpAt(timing::indexToTimestamp(rate, index), timing::videoClockHz);
+            meta.receiveTai = media::hostTaiNs();
+            meta.complete = complete;
+            REQUIRE(handler.acquire(meta, meta.tag) != nullptr);
+            {
+                std::lock_guard const lock{mutex};
+                ready.push_back(meta);
+            }
+            cv.notify_one();
+        }
+
+        std::optional<media::FrameMeta> next(std::chrono::nanoseconds timeout) override
+        {
+            std::unique_lock lock{mutex};
+            if (!cv.wait_for(lock, timeout, [&] { return !ready.empty(); }))
+            {
+                return std::nullopt;
+            }
+            auto const meta = ready.front();
+            ready.pop_front();
+            return meta;
+        }
+        bool idle()
+        {
+            std::lock_guard const lock{mutex};
+            return ready.empty();
+        }
+        void release() override {}
+        bool updateSource(std::vector<media::LegAddress> const&) override { return true; }
+        media::SessionStats stats() const override { return {}; }
+    };
+
+    /// Mock backend whose video receivers are ScriptedVideoRx; `session` is the last one created.
+    struct ScriptedVideoRxBackend final : media::MediaBackend
+    {
+        std::unique_ptr<media::MediaBackend> inner;
+        std::atomic<ScriptedVideoRx*>& session;
+
+        ScriptedVideoRxBackend(std::unique_ptr<media::MediaBackend> backend, std::atomic<ScriptedVideoRx*>& s)
+            : inner(std::move(backend))
+            , session(s)
+        {}
+
+        std::string name() const override { return inner->name(); }
+        std::int64_t ptpTimeNs() const override { return inner->ptpTimeNs(); }
+        media::BackendStatus status() const override { return inner->status(); }
+        std::unique_ptr<media::VideoRxSession> createVideoRx(media::VideoRxParams const&, media::VideoRxHandler& h) override
+        {
+            auto rx = std::make_unique<ScriptedVideoRx>(h);
+            session = rx.get();
+            return rx;
+        }
+        std::unique_ptr<media::VideoTxSession> createVideoTx(media::VideoTxParams const& p) override { return inner->createVideoTx(p); }
+        std::unique_ptr<media::AudioRxSession> createAudioRx(media::AudioParams const& p) override { return inner->createAudioRx(p); }
+        std::unique_ptr<media::AudioTxSession> createAudioTx(media::AudioParams const& p) override { return inner->createAudioTx(p); }
         std::unique_ptr<media::AncRxSession> createAncRx(media::AncParams const& p) override { return inner->createAncRx(p); }
         std::unique_ptr<media::AncTxSession> createAncTx(media::AncParams const& p) override { return inner->createAncTx(p); }
     };
@@ -917,6 +994,73 @@ TEST_CASE("pipeline: ingest never writes into an existing flow whose grains are 
     CHECK(e.grainsWritten == 0);
     CHECK(e.rx.framesComplete > 0);
     source.stop();
+}
+
+TEST_CASE("pipeline: an incomplete frame handed over behind its complete successor is an invalid grain, not a write error")
+{
+    nlohmann::json groups = nlohmann::json::array();
+    groups.push_back({{"uid", testutil::uid(580)},
+                      {"label", "LOSSY"},
+                      {"direction", "ingest"},
+                      {"domain", "main"},
+                      {"video", {videoJson(581, "LOSSY V", "239.30.0.10", "50/1")}}});
+    std::atomic<ScriptedVideoRx*> session{nullptr};
+    Harness h(groups, [&](std::unique_ptr<media::MediaBackend> inner) { return std::make_unique<ScriptedVideoRxBackend>(std::move(inner), session); });
+    h.groups->setRtpReceiver(uuidOf(581), Harness::rtp("239.30.0.10"));
+    h.groups->setMxlSender(uuidOf(581), {true});
+    REQUIRE(waitFor([&] { return h.essence(581).senderActive && session.load() != nullptr; }, 3s));
+    auto& rx = *session.load();
+    util::Rational const rate{50, 1};
+    mxlStatus status = MXL_STATUS_OK;
+    auto reader = mxlbridge::GrainReader::open(h.main.instance, h.essence(581).flowId.toString(), status);
+    REQUIRE(reader);
+    // One step is MTL with two frame slots (ST 2022-7) while every second frame loses packets on both legs: the complete
+    // frame k is handed over when its last packet arrives, the incomplete frame k - 1 only when its slot is needed
+    // for frame k + 1.
+    auto const first = timing::timestampToIndex(rate, media::hostTaiNs()) + 2;
+    auto const step = [&](std::uint64_t k)
+    {
+        media::sleepUntilTai(timing::indexToTimestamp(rate, k));
+        auto const written = h.essence(581).grainsWritten;
+        rx.handOver(rate, k, true);
+        REQUIRE(waitFor([&] { return h.essence(581).grainsWritten == written + 1; }, 1s));
+        rx.handOver(rate, k - 1, false);
+        REQUIRE(waitFor([&] { return rx.idle(); }, 1s));
+        mxlGrainInfo info{};
+        std::uint8_t const* payload = nullptr;
+        REQUIRE(reader->getNonBlocking(k, info, payload) == MXL_STATUS_OK);
+        CHECK((info.flags & MXL_GRAIN_FLAG_INVALID) == 0);
+        CHECK(info.validSlices == info.totalSlices);
+        // What a reader gets for the frame with the missing packets: an invalid grain.
+        REQUIRE(reader->getNonBlocking(k - 1, info, payload) == MXL_STATUS_OK);
+        CHECK((info.flags & MXL_GRAIN_FLAG_INVALID) != 0);
+    };
+    constexpr std::uint64_t pairs = 10;
+    rx.handOver(rate, first, true);
+    for (std::uint64_t i = 1; i <= pairs; ++i)
+    {
+        step(first + 2 * i);
+    }
+    auto e = h.essence(581);
+    CHECK(e.grainsWritten == pairs + 1);
+    CHECK(e.writeErrors == 0);
+    CHECK(e.writerResyncs == 0);
+
+    // Still a write error: a complete frame behind the last committed grain (timestamps that went back).
+    rx.handOver(rate, first + 2 * pairs - 4, true);
+    REQUIRE(waitFor([&] { return h.essence(581).writeErrors == 1; }, 1s));
+    // And an incomplete frame far behind (not MTL's late hand-over).
+    rx.handOver(rate, first + 2 * pairs - 4, false);
+    REQUIRE(waitFor([&] { return h.essence(581).writeErrors == 2; }, 1s));
+    // Two incomplete frames in a row: the first is written as an invalid grain in its place.
+    auto const k = first + 2 * pairs + 3;
+    media::sleepUntilTai(timing::indexToTimestamp(rate, k));
+    rx.handOver(rate, k - 2, false);
+    rx.handOver(rate, k, true);
+    rx.handOver(rate, k - 1, false);
+    REQUIRE(waitFor([&] { return h.essence(581).grainsWritten == pairs + 3; }, 1s));
+    REQUIRE(waitFor([&] { return rx.idle(); }, 1s));
+    CHECK(h.essence(581).writeErrors == 2);
 }
 
 TEST_CASE("pipeline: a video sender that cannot be created is error/egress_sender_failed, not running, and is retried")
