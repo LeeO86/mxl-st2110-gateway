@@ -11,7 +11,7 @@ Answers to the questions raised while reviewing Draft 1.0 / 1.1. They are folded
 | C1 | `node.http_port` 8080 collides with mxl-decklink under host networking | Keep 8080; solve co-location at deployment level (env override, Compose port mapping, reverse proxy) | `MXLGW_HTTP_PORT` alias; `node.public_address` / `public_port` feed nmos-cpp's `proxy_map`; preflight warns about sibling ports; fabrics examples use 8090 |
 | C2 | Environment variables were bootstrap-only | Precedence **env > file > default** for every scalar of `node`, `nic`, `ptp`, `mxl` (mxl-decklink model) | Env-set keys are read-only in the UI, rejected by `/api` with a per-field error, never written back (also not generated ids) |
 | C3 | BCP-007-03 says reject an inaccessible `mxl_domain_id`; mxl-fabrics-agent `MIRROR_MODE=on-demand` creates the mirror only after activation | Accept the unknown domain, log `mxl_domain_unknown` (rate-limited), wait | Deliberate deviation from BCP-007-03 (R11); the receiver's `mxl_domain_id` constraint is `{}`; BCP-007-03-01 does not exercise it; documented in `docs/conformance.md` |
-| C4 | Fixed 500 ms polling for missing flows | Backoff 500 ms → 5 s, ±10 % jitter, while `master_enable` | `util::Backoff`; `mxl_st2110_gateway_mxl_flow_not_found_total` counts attempts |
+| C4 | Fixed 500 ms polling for missing flows | Backoff 500 ms → 2 s (5 s until 1.1.4), ±10 % jitter, while `master_enable` | `util::Backoff`; `mxl_st2110_gateway_mxl_flow_not_found_total` counts attempts |
 | C5 / Q8 | Flow id only from the essence uid kept the id across format changes | Flow id = UUIDv5(essence uid, `"flow:" + canonical format`) | A format edit mints a new flow; NMOS is updated before the new writer commits (§7.3) |
 | C6 | Config id vs. existing `domain_def.json` | `domain_def.json` wins; the adopted id is written back to the config | `domain_id_mismatch` warning, then write-back; skipped when the id comes from the environment |
 | C7 | Host MXL root path | `/Volumes/mxl` like the siblings; each container maps it to its own path | Identity always comes from `domain_def.json`, never from a path |
@@ -276,12 +276,12 @@ Consequence: a probe that needs "registered now" reads the body or the metric, n
 
 Context: §5.8 and C4 said backoff 500 ms → 5 s. Measured on the mock backend: a source that was removed and came back with the same flow id was read again 4.0–4.6 s after its writer started, because the retry had reached 5 s. Other media functions resume within about 3 s.
 Decision: the backoff cap is 2 s. Measured after the change: 0.2–0.9 s (same test). One open attempt of a missing flow is a `stat` and a short log line, so the load of the faster retry is small.
-Consequence: SPECIFICATION C4, §5.8 and §17.1 changed from 5 s to 2 s. `mxl_st2110_gateway_egress_flow_not_found_total` rises up to 2.5 times faster while a flow is missing.
+Consequence: SPECIFICATION C4, §5.8 and §17.1 changed from 5 s to 2 s. `mxl_st2110_gateway_mxl_flow_not_found_total` rises up to 2.5 times faster while a flow is missing.
 
 ### 2026-12-27 — Unknown UDP streams: counted by an MTL patch (0013)
 
 Context: packets for a media port that no receiver takes go to MTL's system queue; MTL only logs the first packet of each such stream at INFO, which the gateway shows at debug level. A flood of them was invisible. MTL has no API for it.
-Decision: patch 0013 adds one counter per port in MTL's detection path and `mtl_cni_unmatched_udp()`. The gateway exports it as `mxl_st2110_gateway_nic_rx_unknown_stream_packets_total{port}` and logs `rx_unknown_stream` (warning, at most once per minute per gateway) while it rises. Without the patch (`MTL_HAS_CNI_UNMATCHED_UDP` undefined) the metric stays 0.
+Decision: patch 0013 adds one counter per port in MTL's detection path and `mtl_cni_unmatched_udp()`. The gateway exports it as `mxl_st2110_gateway_nic_rx_unknown_stream_packets_total{port}` and logs `rx_unknown_stream` (warning, at most once per minute per port) while it rises. Without the patch (`MTL_HAS_CNI_UNMATCHED_UDP` undefined) the metric stays 0.
 Consequence: one more MTL patch to carry. Not tested on hardware yet: the lab has no DPDK port; the patch compiles and the gateway side is unit-tested.
 
 ## Dependencies

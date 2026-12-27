@@ -23,6 +23,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - `/readyz` needs each NMOS node with a configured registry to have been registered **once since the start**, no longer at every moment. A registry that is lost later keeps 200 (media goes on, and one registry failure no longer takes the gateway out of service); it shows as `"nmos_registered": false`, a warning in the body, and `mxl_st2110_gateway_nmos_registered` 0. A probe that needs "registered now" must read the body or the metric.
 - An MXL Receiver whose flow is missing retries at least every 2 s (was 5 s). A source that was removed and came back with the same flow id was read again only 4.0–4.6 s after its writer started; now 0.2–0.9 s (mock backend).
+- Release workflow: a version tag is refused **before** the image is built when `CHANGELOG.md` has no section for it, or when `deploy/k8s` or `docker/docker-compose.yaml` name another image tag. Before, a forgotten section was only noticed after the image was pushed, and that tag could not be used again.
+- README: the section "Running on the MXL PoC platform" is now "Running on the platform" (the link anchor changed with it).
 
 ## [1.1.4] - 2026-12-04
 
@@ -144,7 +146,7 @@ Interlaced field parity, following the shared convention of the MXL media functi
 
 ### Fixed
 
-- Restored receivers keep the SDP's payload type. After a restart (`node.resume_connections`) the saved activation of an RTP Receiver was restored without its SDP, so the receiver fell back to the essence's configured `payload_type` (audio 97, video 96, ANC 100). MTL drops every packet of another payload type before counting it, so a receiver whose sender uses another one (VideoIPath audio: 98) got 0 packets until a controller activated it again (seen on test-all with 1.0.17 and 1.0.18). The saved `transport_file` is now restored with the activation when it has data; the SDP's format is checked on restore as on a live PATCH. A saved transport file without data is left as it was; MXL Receivers never get one.
+- Restored receivers keep the SDP's payload type. After a restart (`node.resume_connections`) the saved activation of an RTP Receiver was restored without its SDP, so the receiver fell back to the essence's configured `payload_type` (audio 97, video 96, ANC 100). MTL drops every packet of another payload type before counting it, so a receiver whose sender uses another one (VideoIPath audio: 98) got 0 packets until a controller activated it again (seen on a test system with 1.0.17 and 1.0.18). The saved `transport_file` is now restored with the activation when it has data; the SDP's format is checked on restore as on a live PATCH. A saved transport file without data is left as it was; MXL Receivers never get one.
 - Ingest puts the first field on an even grain index whatever the sender's RTP timestamps. It ignored the RFC 4175 F bit: a sender more than half a field off the ST 2059 frame grid (a fixed RTP offset, a device not aligned to 2059, an upstream gateway with an odd output delay) had its first fields written on odd indices, so every MXL reader wove fields of two frames (one-line shift, combing on motion). Now a field whose index parity does not match its F bit is written one grain later (one compare on the lcore; indices stay monotonic). This also covers a sender that stamps both fields alike: the second field goes to `2k + 1` instead of being rejected as not after the last one. The F bit is only trusted while the sender sets it: the shift applies from the first F = 1 of an RX session on and stops after five fields in a row without F = 1, so a sender that never sets F = 1 keeps the indices of its timestamps exactly as in 1.0.18 (no field is lost), and the gateway logs `field_bit_missing` once per RX session after 50 such fields. Interlaced ANC with field bits gets the same shift and guard, so it keeps the index of its video field. With MTL v26.09 a second field that repeats its first field's RTP timestamp is still dropped by MTL itself (it keys frames by timestamp), before the gateway sees it.
 - Interlaced egress groups use an output delay of a whole number of frames. The RTP timestamp is the grain time plus the output delay; an odd number of fields put first fields (F = 0) on odd field slots, so an MXL ingest downstream mis-ordered the fields, and MTL user pacing sent every field one slot after its timestamp. The default is now rounded up to whole frames (1080i50 with a read offset of 2 fields: 62 ms → 80 ms; without a read offset it stays 40 ms; 1080i59.94: 33 366 667 ns). An explicit `output_delay_ns` is counted in fields (rounded to the nearest) and used as exactly that many fields (82 ms → 80 ms at 1080i50); its minimum is checked after that rounding.
 - `missing_data: repeat` on an interlaced essence sends the last whole frame, each field with its own F bit. It repeated one field in both F = 0 and F = 1, which bobbed the frozen picture by one line at the frame rate. With no whole frame in the ring it falls back to the last good field.
@@ -318,7 +320,7 @@ Interlaced field parity, following the shared convention of the MXL media functi
 
 ## [1.0.2] - 2026-10-06
 
-Checked on the MXL PoC platform's hosts (Dell Precision 3930, E810-XXV on vfio-pci, NVM 5.01, DDP 1.3.59.0): with `nic.tx_pacing = tsc` the host whose E810 failed the rate-limiter test starts without `Failed to add lan txq` or a stack dump and is ready; the other host is ready with `auto`. Both run `ptp.mode = external`.
+Checked on the platform's hosts (Dell Precision 3930, E810-XXV on vfio-pci, NVM 5.01, DDP 1.3.59.0): with `nic.tx_pacing = tsc` the host whose E810 failed the rate-limiter test starts without `Failed to add lan txq` or a stack dump and is ready; the other host is ready with `auto`. Both run `ptp.mode = external`.
 
 ### Changed
 
@@ -347,7 +349,7 @@ Checked on the MXL PoC platform's hosts (Dell Precision 3930, E810-XXV on vfio-p
 
 ## [1.0.0] - 2026-10-03
 
-First stable release: SPECIFICATION.md 1.3 — the implementation of Draft 1.2 plus the MXL PoC platform guideline G1–G14. The settings, APIs, metrics and behaviour below are a stable contract; a breaking change needs 2.0.0.
+First stable release: SPECIFICATION.md 1.3 — the implementation of Draft 1.2 plus the platform guideline G1–G14. The settings, APIs, metrics and behaviour below are a stable contract; a breaking change needs 2.0.0.
 
 ### Platform guideline G1–G14
 

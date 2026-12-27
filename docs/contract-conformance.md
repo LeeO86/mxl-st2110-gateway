@@ -64,7 +64,7 @@ Class: **gateway** (ST 2110 to and from MXL), permanent or per production.
 | MF-MXL-10 | gap | one flow per ingest essence is documented, the bytes per flow are not |
 | MF-MXL-11 | met | `src/group/ingest_essence.cpp`: `writerOptions(n, n)` with the samples of one audio block |
 | MF-MXL-12 | met | lab table below; `late-flow.sh` (CI) |
-| MF-MXL-13 | met | `egress_read_timeouts_total`, `egress_late_reads_total`, `egress_grains_invalid_total`, `egress_flow_not_found_total` per essence |
+| MF-MXL-13 | met | `mxl_st2110_gateway_mxl_read_timeouts_total`, `…_mxl_late_reads_total`, `…_mxl_grains_invalid_total`, `…_mxl_flow_not_found_total` per essence |
 | MF-MXL-14 | met | `read_offset_grains` / `read_offset_ns` per essence, `MXL_READ_OFFSET_GRAINS` / `MXL_READ_OFFSET_MS` as default |
 | MF-MXL-15 | met | `docker/Dockerfile` `MXL_REVISION`, checked against the clone |
 | MF-MXL-16 | n/a | a matter of the installation |
@@ -117,7 +117,7 @@ No crash and no restart in any case; the looped-back output kept its rate of 50 
 | MF-NMOS-10 | met | group hints are unique per device (IS-04-01 checks it) |
 | MF-NMOS-11 | gap (not verified) | a group edit rebuilds the group and its resources; that the registry sees the new label at once was not checked here. The UI has no warning |
 | MF-NMOS-12 | met, documented | ports come from the groups in the configuration file (operator state); they can be planned once the file is known |
-| MF-NMOS-13 | met | README "Running on the MXL PoC platform"; `lifecycle.sh` |
+| MF-NMOS-13 | met | README "Running on the platform"; `lifecycle.sh` |
 | MF-NMOS-14 | met | default `false`; `lifecycle.sh` runs without D-Bus and Avahi |
 | MF-NMOS-15 | met | new step in `lifecycle.sh` (CI); lab: registry stopped and started empty, registered again after 2 s, media went on |
 | MF-NMOS-16 | met | `lifecycle.sh`: IP literals in href and endpoints |
@@ -151,7 +151,7 @@ No crash and no restart in any case; the looped-back output kept its rate of 50 
 | Id | Status | Evidence |
 |---|---|---|
 | MF-HLT-1 | met (partly) | `/livez` depends on nothing outside the process (`src/ops/webapi.cpp`). It does not look at the media engine: a stalled MTL is seen in `/readyz` and the metrics, not in `/livez` |
-| MF-HLT-2 | met | `src/ops/health.cpp`, `tests/unit/test_ops.cpp`, `lifecycle.sh` (CI); lab: never registered → 503 `nmos_not_registered`; registry lost later → 200, `"nmos_registered": false`, metric 0 |
+| MF-HLT-2 | met | `src/ops/health.cpp`, `tests/unit/test_ops.cpp`, `lifecycle.sh` (CI); lab: never registered → 503 `nmos_not_registered`; registry lost later → 200, `"nmos_registered": false`, metric 0. Note: `/readyz` can be 200 up to about a second before the ST 2110 node API answers and before the output flows exist on disk (measured 0.1–1.0 s on the mock backend) |
 | MF-HLT-3 | met | waiting flows and missing sources do not count (`late-flow.sh`). PTP lock and the clock offset are the gateway's own time reference; `ptp.require_lock=false` switches that off |
 | MF-HLT-4 | gap (not verified) | not measured under full load |
 | MF-HLT-5 | met | `/livez` answers during DPDK initialisation, `/readyz` is 503 until MTL is up |
@@ -274,7 +274,7 @@ No crash and no restart in any case; the looped-back output kept its rate of 50 
 
 ## 18 What the platform provides
 
-MF-PLT-1 … -11 are requirements for the platform, not for the gateway. What the gateway needs from it is in the README ("Host preparation", "Running on the MXL PoC platform").
+MF-PLT-1 … -11 are requirements for the platform, not for the gateway. What the gateway needs from it is in the README ("Host preparation", "Running on the platform").
 
 ## Annex B checklist
 

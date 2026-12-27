@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | 1.3 — the v1.0.0 contract: Draft 1.2 plus the MXL PoC platform guideline G1–G14 (see Changelog) |
+| Status | 1.3 — the v1.0.0 contract: Draft 1.2 plus the platform guideline G1–G14 (see Changelog) |
 | Date | 2026-10-03 |
 | Repository | `mxl-st2110-gateway` (new, empty repository) |
 | Sibling project | [`LeeO86/mxl-decklink`](https://github.com/LeeO86/mxl-decklink) — reuse its conventions (layout, CI, web UI stack, health/metrics, NMOS integration, `mxlbridge/` module shapes) wherever this document does not say otherwise |
@@ -13,7 +13,7 @@ The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are used as in RFC 2119
 
 ## Changelog
 
-### 1.3 (2026-10-03) — MXL PoC platform guideline G1–G14, the v1.0.0 contract
+### 1.3 (2026-10-03) — platform guideline G1–G14, the v1.0.0 contract
 
 Rationale and dates in `docs/decisions.md`; audit in `IMPLEMENTATION_PLAN.md` ("Platform guideline G1–G14").
 
@@ -605,7 +605,7 @@ Further rules for this scenario: no writes into mirror domains (§8.3), new flow
 
 - Path: `/config/gateway.json` (override with env `MXLGW_CONFIG`). The `/config` directory is a mounted volume; `state/` lives below it.
 - Format: JSON, validated against `schema/gateway-config.schema.json` (shipped in the image at `/usr/share/mxl-st2110-gateway/` and served at `/api/schema`).
-- **Precedence (owner decision C2): environment > config file > built-in default**, per setting, as in mxl-decklink. Every scalar setting of `node`, `nic` (the single port pair), `ptp` and `mxl` can be set by an environment variable; groups and essences live in the file only (they are managed by the UI and identified by `uid`). Where the MXL PoC platform defines a standard name, that name is canonical; every other setting uses `MXLGW_` + the upper-snake JSON path. Older names stay valid as **aliases**. If two variables of one setting are set to different values, the start fails with exit 78 naming both; unknown variables are ignored. The complete list with defaults is the README "Settings" table (generated from the schema, `docs/configuration.md`).
+- **Precedence (owner decision C2): environment > config file > built-in default**, per setting, as in mxl-decklink. Every scalar setting of `node`, `nic` (the single port pair), `ptp` and `mxl` can be set by an environment variable; groups and essences live in the file only (they are managed by the UI and identified by `uid`). Where the platform defines a standard name, that name is canonical; every other setting uses `MXLGW_` + the upper-snake JSON path. Older names stay valid as **aliases**. If two variables of one setting are set to different values, the start fails with exit 78 naming both; unknown variables are ignored. The complete list with defaults is the README "Settings" table (generated from the schema, `docs/configuration.md`).
 
   | Environment variable (aliases) | Setting |
   |---|---|

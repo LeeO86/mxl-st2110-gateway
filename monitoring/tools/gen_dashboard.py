@@ -314,7 +314,7 @@ def build():
     L.add(timeseries("MXL read lag", [(f"mxl_st2110_gateway_mxl_read_lag_grains{{{egress}}}", "{{group}} / {{essence}}")], unit="none",
                      description="Writer head index minus read index, in grains (§5.7). Mirror flows on another host show the replication delay here."), 8, 7)
     L.add(timeseries("Flow-not-found retries", [(f"rate(mxl_st2110_gateway_mxl_flow_not_found_total{{{egress}}}[$__rate_interval])", "{{group}} / {{essence}}")],
-                     unit="ops", min_zero=True, description="§5.8: receivers wait with backoff (500 ms → 5 s) until the flow or domain appears."), 8, 7)
+                     unit="ops", min_zero=True, description="§5.8: receivers wait with backoff (500 ms → 2 s) until the flow or domain appears."), 8, 7)
     L.add(timeseries("No data / invalid / too small / late reads", [
         (f"rate(mxl_st2110_gateway_mxl_read_timeouts_total{{{egress}}}[$__rate_interval])", "{{group}} / {{essence}} no data"),
         (f"rate(mxl_st2110_gateway_mxl_grains_invalid_total{{{egress}}}[$__rate_interval])", "{{group}} / {{essence}} invalid"),

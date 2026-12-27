@@ -18,7 +18,7 @@ The behaviour is specified in [`SPECIFICATION.md`](SPECIFICATION.md); design dec
 
 - [Concepts](#concepts)
 - [Quick start (Docker Compose)](#quick-start-docker-compose)
-- [Running on the MXL PoC platform](#running-on-the-mxl-poc-platform)
+- [Running on the platform](#running-on-the-platform)
 - [Host preparation](#host-preparation)
 - [Kubernetes](#kubernetes)
 - [Configuration](#configuration)
@@ -101,7 +101,7 @@ Without a configuration file the gateway starts in **setup mode**: only the admi
 
 **MXL root.** `/Volumes/mxl` is a **tmpfs on the host** shared by every MXL container of the host: `/etc/fstab` entry `tmpfs /Volumes/mxl tmpfs size=8g,mode=1777 0 0` (the CBC `mxl-hands-on` convention, also used by mxl-decklink and mxl-fabrics-agent; `uid=1000,gid=1000,mode=0775` works as well). The gateway creates its output domain (`MXL_OUTPUT_DOMAIN_DIR`, e.g. `/Volumes/mxl/gw-studio1`) with `domain_def.json` and `options.json` and never overwrites existing ones. Other media functions mount the same root — each container may use its own container path; a domain's identity is its `domain_def.json` id, not its path. When the domain is only shared inside one Compose project, a Compose `tmpfs:` volume mounted by all services also works, but then no other container or mxl-fabrics-agent can see it.
 
-## Running on the MXL PoC platform
+## Running on the platform
 
 The platform starts media functions with a shared MXL root (`/Volumes/mxl`, hostPath), uid/gid 1000, no `hostIPC`, one static NMOS registry (Registration `P`, Query `P+1`) without DNS-SD, and `NMOS_SEED=<production>-<function>`. For this gateway:
 
@@ -440,7 +440,7 @@ Other frequent issues:
 - **`/readyz` `clock_mismatch`**: MTL PTP time and host `CLOCK_TAI` differ by more than `ptp.max_offset_ns` — fix host time sync.
 - **`/readyz` `nmos_not_registered`** / **`st2110_nmos_not_registered`**: the MXL node / ST 2110 node has a registry configured but is not registered; check `NMOS_REGISTRY_ADDRESS`/`_PORT` (or `MXLGW_NODE_ST2110_REGISTRY_*`), the registry's reachability, or Avahi when DNS-SD is on. Without a configured registry registration is not required.
 - **`/readyz` warning `nmos_registration_lost`** / **`st2110_nmos_registration_lost`** (`"nmos_registered": false`): the node was registered and lost its registry later. The gateway stays ready, media goes on, and it registers again by itself when the registry is back.
-- **Log `rx_unknown_stream`** / `mxl_st2110_gateway_nic_rx_unknown_stream_packets_total` rising: UDP packets arrive on a media port for an address and port that no receiver uses, for example a sender that still sends to this host, or a multicast group the switch floods. They take RX queue space and CPU time of the lcore that also serves PTP; stop the sender or the join. The first log line names how many packets came in the last interval (one line per minute at most).
+- **Log `rx_unknown_stream`** / `mxl_st2110_gateway_nic_rx_unknown_stream_packets_total` rising: UDP packets arrive on a media port for an address and port that no receiver uses, for example a sender that still sends to this host, or a multicast group the switch floods. They take RX queue space and CPU time of the lcore that also serves PTP; stop the sender or the join. The first log line names how many packets came in the last interval (one line per minute and port at most). One such warning right after a receiver was stopped can be normal: the switch may forward its multicast group for a moment longer. In a flood the counter is a lower limit, because packets the NIC drops (`nic_rx_missed_total`) never reach it.
 - **Exit 75 `http_listen_failed`**: `NMOS_PORT`, `NMOS_PORT + 1` or `WEB_PORT` is taken (another gateway, mxl-decklink, …); see [Port usage](#port-usage-and-co-location).
 - **`domain_id_mismatch` (error)**: the output domain's `domain_def.json` carries another id than `MXL_OUTPUT_DOMAIN_ID` / the seed-derived id; the file is kept and its id used. Remove the directory (or fix the id) if it belongs to another function.
 - **`mtl_init failed` after `ice_tx_queue_start(): Failed to add lan txq`** and `fallback to tsc as rl init fail` (E810 PF): the NIC rate limiter cannot be set up; MTL's fallback to TSC pacing does not always recover the port. Set `nic.tx_pacing` to `tsc` (`MXLGW_NIC_TX_PACING=tsc`).
