@@ -314,7 +314,9 @@ for node in (base, st2110):
         for r in get(f"{node}/x-nmos/node/v1.3/{kind}"):
             active = get(f"{node}/x-nmos/connection/v1.2/single/{kind}/{r['id']}/active")
             assert r["subscription"]["active"] == active["master_enable"], f"{kind} {r['label']}: IS-04 {r['subscription']}, IS-05 master_enable {active['master_enable']}"
-            assert r["subscription"][other] == active[other], f"{kind} {r['label']}: IS-04 {r['subscription']}, IS-05 {other} {active[other]}"
+            # IS-04 names the other end only while the connection is enabled
+            want = active[other] if active["master_enable"] else None
+            assert r["subscription"][other] == want, f"{kind} {r['label']}: IS-04 {r['subscription']}, IS-05 {other} {active[other]}"
 sender = next(s for s in get(f"{base}/x-nmos/node/v1.3/senders") if s["label"] == "CAM 1 V")
 flow = next(f for f in get(f"{base}/x-nmos/node/v1.3/flows") if f["id"] == sender["flow_id"])
 assert flow["grain_rate"] == {"numerator": 25, "denominator": 1}, flow["grain_rate"]

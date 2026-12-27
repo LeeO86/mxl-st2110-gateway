@@ -728,8 +728,9 @@ namespace mxlgw::nmosnode
             auto const& other = active.has_field(nmos::fields::sender_id)     ? active.at(nmos::fields::sender_id)
                                 : active.has_field(nmos::fields::receiver_id) ? active.at(nmos::fields::receiver_id)
                                                                               : value::null();
-            nmos::set_resource_subscription(resource, active.at(nmos::fields::master_enable).as_bool(), other.is_string() ? other.as_string() : nmos::id{},
-                                            nmos::tai_now());
+            // As after an activation: IS-04 names the other end only while the connection is enabled.
+            bool const enabled = active.at(nmos::fields::master_enable).as_bool();
+            nmos::set_resource_subscription(resource, enabled, enabled && other.is_string() ? other.as_string() : nmos::id{}, nmos::tai_now());
         }
 
         /// Staged + scheduled immediate activation (§7.6): saved /active, kept state or defaults.
