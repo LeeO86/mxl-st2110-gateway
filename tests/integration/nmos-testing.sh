@@ -38,7 +38,8 @@ mkdir -p "$WORK/config" "$IT_ARTIFACTS"
 
 # ---- avahi on the host (the gateway's dns_sd client talks to it over D-Bus)
 if ! pgrep -x avahi-daemon >/dev/null; then
-    command -v avahi-daemon >/dev/null || as_root apt-get install -y -qq avahi-daemon >/dev/null
+    # the package index of a CI runner can be older than the mirror: refresh it first
+    command -v avahi-daemon >/dev/null || { as_root apt-get update -qq && as_root apt-get install -y -qq avahi-daemon >/dev/null; }
 fi
 # the package starts the daemon itself where systemd runs (GitHub runners)
 if ! pgrep -x avahi-daemon >/dev/null; then
