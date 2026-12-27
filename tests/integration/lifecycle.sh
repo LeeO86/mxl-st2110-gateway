@@ -337,5 +337,6 @@ PY
 [[ -s "$WORK/mxl/other-function/domain_def.json" ]] || fail "another function's domain was touched"
 docker logs "$GW" >"$WORK/gateway.log" 2>&1
 grep -q '"event":"nmos_deregistered"' "$WORK/gateway.log" || fail "no nmos_deregistered log event"
+! grep -q '"event":"mxl_domain_cleanup_skipped"' "$WORK/gateway.log" || fail "the removed domain was cleaned up a second time"
 pass "SIGTERM: exit 143 in ${elapsed}s, every resource DELETEd (node last), own domain removed, sibling domain kept"
 pass "lifecycle"

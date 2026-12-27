@@ -659,6 +659,8 @@ namespace mxlgw::app
             }
             log::info("mxl_domain_removed_on_exit", {{"domain", b.name}, {"path", b.path}, {"id", b.id.toString()}});
         }
+        // stop() runs again from the destructor: nothing is left to clean then.
+        _bootstrap.clear();
     }
 
     void Application::countActivation(std::string const& kind, std::string const& transport, std::string const& result)
