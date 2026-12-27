@@ -105,7 +105,7 @@ namespace mxlgw::group
         std::unique_ptr<mxlbridge::SampleReader> samples;
         bool inSync = false;
         std::optional<ReaderInfo> readerInfo;
-        util::Backoff backoff{std::chrono::milliseconds(500), std::chrono::seconds(5), 0.1};
+        util::Backoff backoff{std::chrono::milliseconds(500), std::chrono::seconds(2), 0.1};
         std::int64_t nextAttempt = 0;
         bool resolving = false;
         bool formatError = false;

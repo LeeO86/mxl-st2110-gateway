@@ -6,7 +6,7 @@
 
 namespace mxlgw::util
 {
-    /// Exponential backoff with jitter (§5.8: 500 ms doubling to 5 s, ±10 %).
+    /// Exponential backoff with jitter (§5.8: 500 ms doubling to 2 s, ±10 %).
     class Backoff
     {
     public:
