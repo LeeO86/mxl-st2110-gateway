@@ -9,10 +9,19 @@ All notable changes to this project are documented here. The format follows [Kee
 - Video ingest with packet loss on both legs: an incomplete frame no longer counts as an MXL write error. With ST 2022-7, MTL keeps a frame with missing packets until it needs the frame slot again, so it hands the frame over behind its complete successor. The gateway could not write it any more (MXL had already marked that grain invalid when the successor was opened) and counted `mxl_st2110_gateway_mxl_write_errors_total` once per such frame: with every second frame incomplete, half of all frames showed as write errors. Readers saw and see these frames as invalid grains. A complete frame behind the last committed grain is still a write error.
 - `mxl_st2110_gateway_rx_frames_total`: `result="incomplete"` counted every incomplete frame twice, and `result="complete"` had them subtracted twice, so it was too small and could fall. Both now come from the same MTL counters (frames handed over, and how many of them were incomplete), for video, audio and ANC. `complete` never falls while a receiver runs.
 - `mxl_st2110_gateway_nic_rx_missed_total` was the sum of two different MTL counters. It is now only the packets the NIC dropped because its RX queue was full.
+- Clean stop with `MXL_CLEANUP_ON_EXIT=true`: no more warning `mxl_domain_cleanup_skipped` ("no valid domain_def.json") after the domain was removed. The clean-up ran a second time on the directory it had just removed.
 
 ### Added
 
 - Metric `mxl_st2110_gateway_nic_rx_nombuf_total` (per port): RX buffer allocations that failed, the second counter that was part of `nic_rx_missed_total`. `/api/status` shows it as `rx_nombuf` per port.
+- Metric `mxl_st2110_gateway_nic_rx_unknown_stream_packets_total` (per port): UDP packets for a media port that no receiver takes (unknown destination address or port). `/api/status` shows it as `rx_unknown_stream` per port, and the log has one warning `rx_unknown_stream` per minute at most while it rises. Before, such a stream was only visible in the debug log. Needs the new MTL patch `0013-cni-unmatched-udp-counter.patch`; not tested on hardware yet.
+- `/readyz` body: `"nmos_registered"` (only with a registry configured) and the warnings `nmos_registration_lost` / `st2110_nmos_registration_lost`.
+- `docs/contract-conformance.md`: the media function contract, requirement by requirement, with status and evidence.
+
+### Changed
+
+- `/readyz` needs each NMOS node with a configured registry to have been registered **once since the start**, no longer at every moment. A registry that is lost later keeps 200 (media goes on, and one registry failure no longer takes the gateway out of service); it shows as `"nmos_registered": false`, a warning in the body, and `mxl_st2110_gateway_nmos_registered` 0. A probe that needs "registered now" must read the body or the metric.
+- An MXL Receiver whose flow is missing retries at least every 2 s (was 5 s). A source that was removed and came back with the same flow id was read again only 4.0–4.6 s after its writer started; now 0.2–0.9 s (mock backend).
 
 ## [1.1.4] - 2026-12-04
 

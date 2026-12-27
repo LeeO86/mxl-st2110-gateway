@@ -113,7 +113,7 @@ The platform starts media functions with a shared MXL root (`/Volumes/mxl`, host
 | ports | `NMOS_PORT` (MXL node, UI, API, metrics, health), `WEB_PORT` (optional separate UI/API port) | the ST 2110 node listens on `NMOS_PORT + 1` (`MXLGW_NODE_ST2110_HTTP_PORT`); no WebSocket port is opened; a port that cannot be bound exits 75 |
 | MXL | `MXL_DOMAIN_SCAN_PATH`, `MXL_OUTPUT_DOMAIN_DIR`, `MXL_OUTPUT_DOMAIN_ID`, `MXL_OUTPUT_DOMAIN_HISTORY_DURATION_NS` | the output domain is created if missing; an existing `domain_def.json` with another id is logged as an error and never overwritten; the gateway only writes into its own domain |
 | lifecycle | `SHUTDOWN_TIMEOUT_S` (10), `MXL_CLEANUP_ON_EXIT` (false) | SIGTERM: media stopped, MXL released, every resource DELETEd from the registry, own output domain removed when enabled, exit 143 within the timeout |
-| health | `/livez`, `/readyz` | ready only when serving and, with a registry configured, registered |
+| health | `/livez`, `/readyz` | ready only when serving and, with a registry configured, registered at least once since the start; a registry lost later keeps 200 and shows as `"nmos_registered": false` |
 | export/import | `GET /api/v1/config/export`, `POST /api/v1/config/import?restart=true` | the configuration file holds no secrets, so the export is complete; the import restores and restarts |
 | user | uid/gid 1000 | the image runs as 1000:1000; with the **dpdk** backend the container must run as root (`runAsUser: 0`, `runAsGroup: 1000`) because DPDK opens the root-owned VFIO device nodes ([Users and permissions](#users-and-permissions)) |
 | network | host network | needed for production (DPDK NIC); allowed for the gateway by the platform |
@@ -277,7 +277,7 @@ Every field shows its provenance (default / file / environment); server-side val
 
 NMOS: IS-04 Node API and IS-05 Connection API at `/x-nmos/node/v1.3/`, `/x-nmos/connection/v1.1|v1.2/` on the MXL node (`NMOS_PORT`) and on the ST 2110 node (`NMOS_PORT + 1`). Mutating `/api` requests need `Content-Type: application/json` and are rejected cross-origin. There is no authentication: restrict the management network.
 
-Health: `/livez` (process alive), `/readyz` (200 only when serving: the config is valid, MTL is up, PTP is locked unless `require_lock=false`, the clock offset is within `ptp.max_offset_ns`, all configured domains are usable and — for each node with a configured registry — the node is registered; essences waiting for flows do not count; `shutting_down` during the shutdown), `/statusz` (text), `/metrics` (Prometheus, prefix `mxl_st2110_gateway_`).
+Health: `/livez` (process alive), `/readyz` (200 only when serving: the config is valid, MTL is up, PTP is locked unless `require_lock=false`, the clock offset is within `ptp.max_offset_ns`, all configured domains are usable and — for each node with a configured registry — the node has been registered at least once since the start; essences waiting for flows do not count; a registry that is lost later keeps 200, the body then has `"nmos_registered": false` and the warning `nmos_registration_lost` or `st2110_nmos_registration_lost`, and `mxl_st2110_gateway_nmos_registered` is 0 for that node; `shutting_down` during the shutdown), `/statusz` (text), `/metrics` (Prometheus, prefix `mxl_st2110_gateway_`).
 
 ## Exit codes and shutdown
 
@@ -296,6 +296,8 @@ On `SIGTERM` (`docker stop`, pod deletion) the gateway, within `SHUTDOWN_TIMEOUT
 The image runs as **uid/gid 1000** (`USER 1000:1000`), the platform's media-function user; `/config` belongs to it. Setup mode and the test backends need nothing else.
 
 With the **dpdk** backend the container runs as **root with group 1000** (`user: "0:1000"`, Kubernetes `runAsUser: 0`, `runAsGroup: 1000`, `supplementalGroups: [1000]`): DPDK opens the VFIO group device nodes (`/dev/vfio/<group>`), which are root-owned on most hosts, maps hugepages from the host's hugetlbfs and pins DMA memory (`IPC_LOCK`). The gateway sets `umask 002`, so the domains, flows and files it creates are group 1000 and group-writable for the other media functions. Running DPDK as uid 1000 needs the VFIO device nodes owned by that user (containerd `device_ownership_from_security_context = true`, or a udev rule such as `SUBSYSTEM=="vfio", GROUP="1000", MODE="0660"`), a writable hugetlbfs and an unlimited memlock limit; this is not tested on hardware yet (`docs/decisions.md`, O-10).
+
+The gateway does not change its user after the start: with the dpdk backend it stays root for its whole life. It has no code that drops to uid 1000 once the NIC is open, and whether DPDK and MTL keep working after such a drop is not tested. This is a known gap against the media function contract (MF-SEC-1, [`docs/contract-conformance.md`](docs/contract-conformance.md)). As uid 1000 (setup mode, `mock` backend) the image runs with all capabilities dropped and `no-new-privileges`. The dpdk backend needs `IPC_LOCK` (pin DMA memory) and `SYS_NICE` (real-time threads), plus `SYS_TIME` only with `ptp.mode=builtin_phc2sys` (it steers the host clock); no privileged mode. Whether the root process also works with every other default capability dropped (`drop: [ALL]`) is not tested on hardware.
 
 ## PTP modes
 
@@ -339,7 +341,7 @@ Under host networking all containers of a host share one port space.
 | mxl-fabrics-agent §11 requirement | Gateway |
 |---|---|
 | Receivers resolve `mxl_domain_id` by scanning the MXL root; mirror domains are siblings of local domains | `mxl.scan_path`, domain discovery with re-scan before each lookup, no negative caching |
-| Retry with backoff when a flow is not (yet) present | 500 ms → 5 s backoff while `master_enable` (also for unknown domains, accepted at activation) |
+| Retry with backoff when a flow is not (yet) present | 500 ms → 2 s backoff while `master_enable` (also for unknown domains, accepted at activation) |
 | Tolerate a flow that exists but has no new grains | `no_signal` with replacement data; not an error, readiness unaffected |
 | No `MXL_ENABLE_FABRICS_OFI` | the image is built with Fabrics OFF |
 | Read with a small latency offset on destination hosts | per-receiver `read_offset_grains` / `read_offset_ns` |
@@ -437,6 +439,8 @@ Other frequent issues:
 - **Essence `error` / `egress_sender_failed`**: the ST 2110 sender could not be created (MTL error in the log just before `egress_sender_failed`); the MXL side may still read. Retried with a growing delay.
 - **`/readyz` `clock_mismatch`**: MTL PTP time and host `CLOCK_TAI` differ by more than `ptp.max_offset_ns` — fix host time sync.
 - **`/readyz` `nmos_not_registered`** / **`st2110_nmos_not_registered`**: the MXL node / ST 2110 node has a registry configured but is not registered; check `NMOS_REGISTRY_ADDRESS`/`_PORT` (or `MXLGW_NODE_ST2110_REGISTRY_*`), the registry's reachability, or Avahi when DNS-SD is on. Without a configured registry registration is not required.
+- **`/readyz` warning `nmos_registration_lost`** / **`st2110_nmos_registration_lost`** (`"nmos_registered": false`): the node was registered and lost its registry later. The gateway stays ready, media goes on, and it registers again by itself when the registry is back.
+- **Log `rx_unknown_stream`** / `mxl_st2110_gateway_nic_rx_unknown_stream_packets_total` rising: UDP packets arrive on a media port for an address and port that no receiver uses, for example a sender that still sends to this host, or a multicast group the switch floods. They take RX queue space and CPU time of the lcore that also serves PTP; stop the sender or the join. The first log line names how many packets came in the last interval (one line per minute at most).
 - **Exit 75 `http_listen_failed`**: `NMOS_PORT`, `NMOS_PORT + 1` or `WEB_PORT` is taken (another gateway, mxl-decklink, …); see [Port usage](#port-usage-and-co-location).
 - **`domain_id_mismatch` (error)**: the output domain's `domain_def.json` carries another id than `MXL_OUTPUT_DOMAIN_ID` / the seed-derived id; the file is kept and its id used. Remove the directory (or fix the id) if it belongs to another function.
 - **`mtl_init failed` after `ice_tx_queue_start(): Failed to add lan txq`** and `fallback to tsc as rl init fail` (E810 PF): the NIC rate limiter cannot be set up; MTL's fallback to TSC pacing does not always recover the port. Set `nic.tx_pacing` to `tsc` (`MXLGW_NIC_TX_PACING=tsc`).
@@ -462,6 +466,8 @@ Build the slow `deps` stage once (`docker build --target deps -f docker/Dockerfi
 ## Conformance
 
 AMWA nmos-testing IS-04-01, IS-05-01 and IS-05-02 (both NMOS nodes) and BCP-007-03-01 (MXL node) run in CI ([`tests/integration/nmos-testing.sh`](tests/integration/nmos-testing.sh)); results and documented warnings are in [`docs/conformance.md`](docs/conformance.md). Hardware acceptance: [`docs/acceptance.md`](docs/acceptance.md); capacity: [`docs/performance.md`](docs/performance.md).
+
+Media function contract: [`docs/contract-conformance.md`](docs/contract-conformance.md) lists every requirement with its status (met, gap, not applicable) and the evidence.
 
 ## License
 
