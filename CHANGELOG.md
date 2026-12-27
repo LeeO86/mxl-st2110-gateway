@@ -24,7 +24,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `/readyz` needs each NMOS node with a configured registry to have been registered **once since the start**, no longer at every moment. A registry that is lost later keeps 200 (media goes on, and one registry failure no longer takes the gateway out of service); it shows as `"nmos_registered": false`, a warning in the body, and `mxl_st2110_gateway_nmos_registered` 0. A probe that needs "registered now" must read the body or the metric.
 - An MXL Receiver whose flow is missing retries at least every 2 s (was 5 s). A source that was removed and came back with the same flow id was read again only 4.0–4.6 s after its writer started; now 0.2–0.9 s (mock backend).
 - Release workflow: a version tag is refused **before** the image is built when `CHANGELOG.md` has no section for it, or when `deploy/k8s` or `docker/docker-compose.yaml` name another image tag. Before, a forgotten section was only noticed after the image was pushed, and that tag could not be used again.
-- README: the section "Running on the MXL PoC platform" is now "Running on the platform" (the link anchor changed with it).
+- README: the section about running on the platform has a shorter title; its link anchor is now `#running-on-the-platform`.
 
 ## [1.1.4] - 2026-12-04
 
