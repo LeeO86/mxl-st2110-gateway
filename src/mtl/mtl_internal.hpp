@@ -48,8 +48,9 @@ namespace mxlgw::media::mtlimpl
     /// MTL fps for a grain rate (field rate for interlaced, MTL doc/design.md "FPS is fields per second").
     enum st_fps fpsOf(util::Rational grainRate);
 
-    /// st_rx_user_stats/st_tx_user_stats -> SessionStats.
-    SessionStats rxStats(st_rx_user_stats const& common, std::uint64_t incomplete);
+    /// st_rx_user_stats/st_tx_user_stats -> SessionStats. `completeSeen` belongs to the session: the largest
+    /// number of complete frames reported so far.
+    SessionStats rxStats(st_rx_user_stats const& common, std::uint64_t& completeSeen);
     SessionStats txStats(st_tx_user_stats const& common);
 
     /// Frames queued ahead of their transmit time; bounded for MTL.

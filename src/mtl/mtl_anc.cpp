@@ -87,13 +87,14 @@ namespace mxlgw::media::mtlimpl
                 {
                     return {};
                 }
-                return rxStats(s.common, 0);
+                return rxStats(s.common, _completeSeen);
             }
 
         private:
             Context _ctx;
             AncParams _params;
             st40p_rx_handle _handle = nullptr;
+            mutable std::uint64_t _completeSeen = 0;
         };
 
         class AncTx final : public AncTxSession

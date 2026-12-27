@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- Video ingest with packet loss on both legs: an incomplete frame no longer counts as an MXL write error. With ST 2022-7, MTL keeps a frame with missing packets until it needs the frame slot again, so it hands the frame over behind its complete successor. The gateway could not write it any more (MXL had already marked that grain invalid when the successor was opened) and counted `mxl_st2110_gateway_mxl_write_errors_total` once per such frame: with every second frame incomplete, half of all frames showed as write errors. Readers saw and see these frames as invalid grains. A complete frame behind the last committed grain is still a write error.
+- `mxl_st2110_gateway_rx_frames_total`: `result="incomplete"` counted every incomplete frame twice, and `result="complete"` had them subtracted twice, so it was too small and could fall. Both now come from the same MTL counters (frames handed over, and how many of them were incomplete), for video, audio and ANC. `complete` never falls while a receiver runs.
+- `mxl_st2110_gateway_nic_rx_missed_total` was the sum of two different MTL counters. It is now only the packets the NIC dropped because its RX queue was full.
+
+### Added
+
+- Metric `mxl_st2110_gateway_nic_rx_nombuf_total` (per port): RX buffer allocations that failed, the second counter that was part of `nic_rx_missed_total`. `/api/status` shows it as `rx_nombuf` per port.
+
 ## [1.1.4] - 2026-12-04
 
 ### Added

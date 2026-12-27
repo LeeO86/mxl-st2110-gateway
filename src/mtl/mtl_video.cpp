@@ -99,7 +99,7 @@ namespace mxlgw::media::mtlimpl
                 {
                     return {};
                 }
-                auto out = rxStats(s.common, s.stat_frames_incomplete);
+                auto out = rxStats(s.common, _completeSeen);
                 // VERIFIED: OpenVisualCloud/Media-Transport-Library@v26.09 lib/src/st2110/st_rx_video_session.c:1231-1248,1634-1639 —
                 // a frame that finds no free transport frame is dropped before st20p (and queryExtFrame) sees it; its slot
                 // keeps the timestamp, so it counts once in stat_slot_get_frame_fail whatever the number of packets and legs.
@@ -147,6 +147,7 @@ namespace mxlgw::media::mtlimpl
             VideoRxHandler& _handler;
             st20p_rx_handle _handle = nullptr;
             st_frame* _current = nullptr;
+            mutable std::uint64_t _completeSeen = 0;
             std::chrono::nanoseconds _timeout{20'000'000};
         };
 
