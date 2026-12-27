@@ -99,6 +99,8 @@ namespace mxlgw::ops
                 out.counter("mxl_st2110_gateway_nic_rx_errors_total", "Erroneous packets received", port, d(p.rxErrors));
                 out.counter("mxl_st2110_gateway_nic_rx_missed_total", "Packets dropped by the NIC (RX queue full)", port, d(p.rxMissed));
                 out.counter("mxl_st2110_gateway_nic_rx_nombuf_total", "RX buffer allocations that failed (packet buffer pool empty)", port, d(p.rxNoMbuf));
+                out.counter("mxl_st2110_gateway_nic_rx_unknown_stream_packets_total",
+                            "UDP packets for a multicast group or the port's address that no receiver of this gateway took", port, d(p.rxUnknownStream));
             }
         }
 

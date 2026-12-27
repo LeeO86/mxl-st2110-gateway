@@ -204,6 +204,8 @@ namespace mxlgw::media
         std::string driver;
         std::string ddpPackage;
         std::uint64_t rxPackets = 0, txPackets = 0, rxBytes = 0, txBytes = 0, rxErrors = 0, rxMissed = 0, rxNoMbuf = 0;
+        /// UDP packets for a multicast group or the port's address that no receiver took (DPDK backend; MTL patch 0013).
+        std::uint64_t rxUnknownStream = 0;
     };
 
     struct PtpPortStatus

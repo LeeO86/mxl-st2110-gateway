@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "app/application.hpp"
 
+#include <array>
 #include <csignal>
 #include <filesystem>
 #include <iostream>
@@ -902,6 +903,8 @@ namespace mxlgw::app
         std::map<std::string, std::string> known; // id -> path
         log::RateLimiter skippedLog{std::chrono::minutes(5)};
         bool diskBanner = false;
+        log::RateLimiter unknownLog{std::chrono::minutes(1)};
+        std::array<std::uint64_t, 2> unknownSeen{};
         while (!_stopRequested.load())
         {
             if (_directory)
@@ -962,9 +965,27 @@ namespace mxlgw::app
                     }
                 }
             }
-            if (_sysclk && _backend)
+            if (_backend)
             {
-                _sysclk->update(_backend->status().phc2sysLocked);
+                auto const st = _backend->status();
+                if (_sysclk)
+                {
+                    _sysclk->update(st.phc2sysLocked);
+                }
+                // A stream that is still sent to this host but has no receiver here: its packets go through the
+                // port's system queue, which PTP shares.
+                for (std::size_t i = 0; i < st.ports.size() && i < unknownSeen.size(); ++i)
+                {
+                    auto const total = st.ports[i].rxUnknownStream;
+                    if (total > unknownSeen[i] && unknownLog.allow(ops::portLabel(i)))
+                    {
+                        log::warn("rx_unknown_stream", {{"port", ops::portLabel(i)},
+                                                        {"packets", total - unknownSeen[i]},
+                                                        {"packets_total", total},
+                                                        {"detail", "UDP packets that no receiver of this gateway takes; the sources are in the debug log"}});
+                        unknownSeen[i] = total;
+                    }
+                }
             }
             std::unique_lock lock{_stopMutex};
             _stopCv.wait_for(lock, std::chrono::seconds(2), [&] { return _stopRequested.load(); });
@@ -999,7 +1020,8 @@ namespace mxlgw::app
                              {"tx_bytes", p.txBytes},
                              {"rx_errors", p.rxErrors},
                              {"rx_missed", p.rxMissed},
-                             {"rx_nombuf", p.rxNoMbuf}});
+                             {"rx_nombuf", p.rxNoMbuf},
+                             {"rx_unknown_stream", p.rxUnknownStream}});
         }
         return {{"backend", st.backend},
                 {"test_backend", st.testBackend},
