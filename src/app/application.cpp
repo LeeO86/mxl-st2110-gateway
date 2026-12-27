@@ -1277,8 +1277,10 @@ namespace mxlgw::app
         }
         in.registryConfigured = _node && cfg.node.registry.configured();
         in.nmosRegistered = _node && _node->registered();
+        in.nmosRegisteredOnce = _node && _node->registeredOnce();
         in.st2110RegistryConfigured = _st2110Node && cfg.node.st2110.registry.configured();
         in.st2110Registered = _st2110Node && _st2110Node->registered();
+        in.st2110RegisteredOnce = _st2110Node && _st2110Node->registeredOnce();
         in.shuttingDown = _stopRequested.load();
         auto r = ops::evaluateReadiness(in);
         if (restartRequired())

@@ -434,6 +434,7 @@ namespace mxlgw::nmosnode
         }
 
         bool registered() const override { return _registered.load(); }
+        bool registeredOnce() const override { return _registeredOnce.load(); }
 
         njson status() const override
         {
@@ -1473,6 +1474,10 @@ namespace mxlgw::nmosnode
                 std::lock_guard const lock{_statusMutex};
                 _registrationUri = uri.to_string();
             }
+            if (now)
+            {
+                _registeredOnce.store(true);
+            }
             if (_registered.exchange(now) != now)
             {
                 log::info(now ? "nmos_registered" : "nmos_unregistered", {{"node", toName(_setup.side)}, {"registration_uri", uri.to_string()}});
@@ -1491,6 +1496,7 @@ namespace mxlgw::nmosnode
         std::map<nmos::id, ResourceRef> _refs;
         std::map<util::Uuid, config::Group> _groups;
         std::atomic<bool> _registered{false};
+        std::atomic<bool> _registeredOnce{false};
         mutable std::mutex _statusMutex;
         std::string _registrationUri;
         log::RateLimiter _unknownDomainLog{std::chrono::seconds(30)};

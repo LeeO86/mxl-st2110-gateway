@@ -107,6 +107,7 @@ TEST_CASE("readiness reasons (§10)")
     in.clockOffsetNs = 500;
     in.nmosRegistered = true;
     CHECK(evaluateReadiness(in).ready);
+    CHECK_FALSE(evaluateReadiness(in).toJson().contains("nmos_registered")); // no registry configured
 
     in.ptpLocked = false;
     auto r = evaluateReadiness(in);
@@ -132,7 +133,23 @@ TEST_CASE("readiness reasons (§10)")
     in.st2110RegistryConfigured = true;
     CHECK(evaluateReadiness(in).reasons == std::vector<std::string>{"st2110_nmos_not_registered"});
     in.st2110Registered = true;
-    CHECK(evaluateReadiness(in).ready);
+    r = evaluateReadiness(in);
+    CHECK(r.ready);
+    CHECK(r.toJson()["nmos_registered"] == true);
+    // A registry lost after the first registration: still ready, shown in the body (and in the metric nmos_registered).
+    in.nmosRegisteredOnce = true;
+    in.st2110RegisteredOnce = true;
+    in.nmosRegistered = false;
+    r = evaluateReadiness(in);
+    CHECK(r.ready);
+    CHECK(r.warnings == std::vector<std::string>{"ptp_unlocked", "nmos_registration_lost"});
+    CHECK(r.toJson()["nmos_registered"] == false);
+    in.st2110Registered = false;
+    r = evaluateReadiness(in);
+    CHECK(r.ready);
+    CHECK(r.warnings == std::vector<std::string>{"ptp_unlocked", "nmos_registration_lost", "st2110_nmos_registration_lost"});
+    in.nmosRegistered = true;
+    in.st2110Registered = true;
     in.shuttingDown = true;
     CHECK(evaluateReadiness(in).reasons == std::vector<std::string>{"shutting_down"});
     in.shuttingDown = false;

@@ -299,6 +299,20 @@ wait_until 10 "restored_activation_disabled logged" restored_logged
 patch_staged "$BASE" receivers "$rid" '{"master_enable": false, "activation": {"mode": "activate_immediate"}}'
 pass "a stale saved route comes up disabled with restore_rejected; a disable is accepted"
 
+# ---- the registry fails and comes back empty: /readyz stays 200 and says so, the node registers again
+kill "$REG_PID"
+registered() { [[ "$(json "$BASE/readyz" 'j["nmos_registered"]')" == "$1" ]]; }
+wait_until 30 "/readyz nmos_registered false without the registry" registered False
+http_ok "$BASE/readyz" || fail "/readyz is not 200 after the registry was lost: $(curl -s "$BASE/readyz")"
+[[ "$(json "$BASE/readyz" '"nmos_registration_lost" in j["warnings"]')" == "True" ]] || fail "no nmos_registration_lost warning"
+[[ "$(metric "$BASE" 'mxl_st2110_gateway_nmos_registered{node="mxl"}')" == "0" ]] || fail "nmos_registered metric is not 0"
+python3 "$(dirname "$0")/mock_registry.py" --port "$REG_PORT" &
+REG_PID=$!
+on_exit "kill $REG_PID"
+wait_until 30 "/readyz nmos_registered true with the new registry" registered True
+[[ "$(json "$REG/x-nmos/query/v1.3/nodes" '[n["id"] for n in j]')" == "[\"$NODE_ID\"]" ]] || fail "the node is not in the new registry"
+pass "registry lost: /readyz stays 200 with nmos_registered false; registered again with an empty registry"
+
 # ---- SIGTERM: exit 143 within SHUTDOWN_TIMEOUT_S, deregistered, own domain removed (G8)
 [[ -d "$WORK/mxl/$SEED" ]] || fail "output domain missing before the stop"
 mark=$(python3 -c 'import time; print(time.time())')

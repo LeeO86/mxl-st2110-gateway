@@ -22,12 +22,15 @@ namespace mxlgw::ops
         std::optional<std::int64_t> clockOffsetNs; // MTL − host CLOCK_TAI
         std::int64_t maxOffsetNs = 1'000'000;
         bool domainsOk = true;
-        /// MXL node: registration is only required when a registry is configured (DNS-SD or static, G7).
+        /// MXL node: registration is only required when a registry is configured (DNS-SD or static, G7), and
+        /// only once since the start: a registry lost later is a warning and `nmos_registered: false`.
         bool registryConfigured = false;
         bool nmosRegistered = false;
+        bool nmosRegisteredOnce = false;
         /// ST 2110 node (node.st2110.registry).
         bool st2110RegistryConfigured = false;
         bool st2110Registered = false;
+        bool st2110RegisteredOnce = false;
         bool shuttingDown = false;
         std::vector<std::string> extraReasons;
     };
@@ -37,6 +40,8 @@ namespace mxlgw::ops
         bool ready = false;
         std::vector<std::string> reasons;
         std::vector<std::string> warnings;
+        /// Set with a configured registry: every node that has one is registered now.
+        std::optional<bool> nmosRegistered;
         nlohmann::json toJson() const;
     };
 
