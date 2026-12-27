@@ -716,6 +716,22 @@ namespace mxlgw::nmosnode
             return it == _domainIds.end() ? util::Uuid{} : it->second;
         }
 
+        /// A group rebuild (§9.3) keeps /active without a new activation, so the new IS-04 resource must be told:
+        /// its `subscription` would stay at the default (inactive) while IS-05 says enabled.
+        static void keepSubscription(nmos::resource& resource, nmos::resource const& connection, std::map<nmos::id, std::pair<value, value>> const& keep)
+        {
+            if (keep.find(connection.id) == keep.end())
+            {
+                return;
+            }
+            auto const& active = connection.data.at(nmos::fields::endpoint_active);
+            auto const& other = active.has_field(nmos::fields::sender_id)     ? active.at(nmos::fields::sender_id)
+                                : active.has_field(nmos::fields::receiver_id) ? active.at(nmos::fields::receiver_id)
+                                                                              : value::null();
+            nmos::set_resource_subscription(resource, active.at(nmos::fields::master_enable).as_bool(), other.is_string() ? other.as_string() : nmos::id{},
+                                            nmos::tai_now());
+        }
+
         /// Staged + scheduled immediate activation (§7.6): saved /active, kept state or defaults.
         void stageInitial(nmos::resource& connection, value masterEnable, value transportParams)
         {
@@ -956,6 +972,7 @@ namespace mxlgw::nmosnode
                     njson legs = app::defaultRtpReceiverParams(common, redundant);
                     stageInitial(rconn, value::boolean(!common.legs.empty()), toWeb(legs));
                 }
+                keepSubscription(receiver, rconn, keep);
                 nmos::insert_resource(_model.node_resources, std::move(receiver));
                 nmos::insert_resource(_model.connection_resources, std::move(rconn));
                 _refs[receiverId] = ref;
@@ -990,6 +1007,7 @@ namespace mxlgw::nmosnode
                         }
                     }
                 }
+                keepSubscription(sender, sconn, keep);
                 nmos::insert_resource(_model.node_resources, std::move(sender));
                 nmos::insert_resource(_model.connection_resources, std::move(sconn));
                 _refs[senderId] = {g.uid, common.uid, type, g.direction, index, true, false};
@@ -1041,6 +1059,7 @@ namespace mxlgw::nmosnode
                 {
                     stageInitial(rconn, value::boolean(false), value_of({value_of({{U("mxl_domain_id"), U("auto")}, {U("mxl_flow_id"), value::null()}})}));
                 }
+                keepSubscription(receiver, rconn, keep);
                 nmos::insert_resource(_model.node_resources, std::move(receiver));
                 nmos::insert_resource(_model.connection_resources, std::move(rconn));
                 _refs[receiverId] = ref;
@@ -1071,6 +1090,7 @@ namespace mxlgw::nmosnode
                     auto const legs = app::defaultRtpSenderParams(common, redundant, _setup.config.nic.portPairs.front());
                     stageInitial(sconn, value::boolean(!common.legs.empty()), toWeb(legs));
                 }
+                keepSubscription(sender, sconn, keep);
                 nmos::insert_resource(_model.node_resources, std::move(sender));
                 nmos::insert_resource(_model.connection_resources, std::move(sconn));
                 _refs[senderId] = {g.uid, common.uid, type, g.direction, index, true, true};

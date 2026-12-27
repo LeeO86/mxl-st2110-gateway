@@ -22,7 +22,7 @@ Class: **gateway** (ST 2110 to and from MXL), permanent or per production.
 | MF-STA-1 | No `STATE_DIR`; the state directory is the directory of `MXLGW_CONFIG`. |
 | MF-REL-7 | Examples use private addresses (`10.x`), not the documentation ranges. |
 | MF-REL-8 | Release notes are the changelog section plus tag and digest; MXL commit, platform work and hardware test state are not a fixed part. |
-| MF-HLT-4, MF-STA-11, MF-SHD-5 | Not tested (probe time under full load, full volume, start after SIGKILL). |
+| MF-HLT-4, MF-SHD-5 | Not tested (probe time under full load, start after SIGKILL). |
 
 ## 1.5 Conformance
 
@@ -82,6 +82,12 @@ MF-MXL-12, lab, mock backend, 1080p50 video + 2 channel audio + ANC, the same fl
 | f) flows replaced by a rename while read (new inode) | 1.0 / 1.0 / 1.0 s | no gap seen | `mxl_flow_recreated` log |
 | g) `master_enable` false, source replaced, true | 0.2 / 0.2 / 0.2 s | `idle` | — |
 | h) IS-05 activation with unchanged parameters | 0.2 s, reading went on | — | — |
+| i) the last grains of the old video flow were invalid, then replaced | 1.8 / 1.8 / 1.5 s | `no_signal` | invalid grains (3), timeouts |
+| j) replaced by a 25p flow for 6 s, then 50p again | 1.2 / 0.2 / 1.1 s | video and ANC `error` (`format_mismatch`), audio goes on | timeouts, flow not found |
+| k) replaced by a 1280×720 flow for 6 s, then 1080p again | 0.9 / 0.8 / 0.8 s | video `error` (`format_mismatch`) | timeouts, flow not found |
+| l) flows away for 10 s | 0.3 / 1.4 / 1.7 s | `no_signal` | flow not found |
+| m) whole domain away for 10 s | 0.2 / 0.9 / 1.1 s | `waiting_for_flow` | flow not found |
+| n) re-route between domains `cam10` and `cam1` (one directory name starts with the other), four times | reads the right domain each time | — | — |
 
 No crash and no restart in any case; the looped-back output kept its rate of 50 frames per second. While the source is away the sender sends black, silence and empty ANC (`missing_data: black`, the default). `missing_data: repeat` is an option per group and repeats the last good picture: do not use it where a frozen picture must not look live.
 
@@ -117,10 +123,10 @@ No crash and no restart in any case; the looped-back output kept its rate of 50 
 | MF-NMOS-16 | met | `lifecycle.sh`: IP literals in href and endpoints |
 | MF-NMOS-17 | met | same test |
 | MF-NMOS-18 | n/a | no public browser URL |
-| MF-NMOS-19 | met | `lifecycle.sh` "MXL Sender reports mxl_domain_id"; flow id follows the format (MF-MXL-8). After a format change: the id derivation is unit-tested (`tests/unit/test_ids.cpp`), not checked on a running gateway here |
+| MF-NMOS-19 | met | `lifecycle.sh` (CI): after a group edit from 50p to 25p the IS-04 flow, the sender's `flow_id`, IS-05 `mxl_flow_id`, its constraints and the flow on disk agree. A PATCH with `auto` on a sender resolves to the flow it writes (lab) |
 | MF-NMOS-20 | met | nmos-cpp `sr-ctrl`; IS-05-01 (CI) |
 | MF-NMOS-21 | met | lab cases g and h |
-| MF-NMOS-22 | met | IS-05-02 (CI) checks subscription and version |
+| MF-NMOS-22 | met | IS-05-02 (CI); `lifecycle.sh` (CI) compares `subscription` and `/active` of every Sender and Receiver of both nodes after a group edit (they disagreed there until this was fixed). A receiver enabled without a `sender_id` is active on both (lab) |
 | MF-NMOS-23 | met | a domain or flow that is not there yet is accepted and waited for (`late-flow.sh`, `conformance.md`) |
 | MF-NMOS-24 | met | `state/connections.json`; `lifecycle.sh` (planned restart); lab: restart, all six essences running again without a PATCH. Not tested with SIGKILL |
 | MF-NMOS-25 | met | the gateway is no controller |
@@ -174,7 +180,7 @@ No crash and no restart in any case; the looped-back output kept its rate of 50 
 | MF-STA-6 | met, with a note | the file can hold addresses (`node.host_address`, NIC addresses, PCI): the environment wins, and they are needed on a host without the variables |
 | MF-STA-7 | met | one schema version (1) so far, so nothing to migrate; a file with an unknown version is refused with a clear error and not changed (`tests/unit/test_schema.cpp`) |
 | MF-STA-8, -9, -10 | n/a | no library |
-| MF-STA-11 | gap (not verified) | writes are atomic, so the old file stays; a full volume was not tested |
+| MF-STA-11 | met | lab: `/config` full, import refused ("No space left on device"), the old `gateway.json` unchanged, no temporary file left, the gateway went on. The HTTP status of that error is 501, which is the wrong code |
 | MF-STA-12 | met, documented | saved connections are restored (`node.resume_connections`, default on): this is what MF-NMOS-24 asks for |
 | MF-STA-13 | n/a | no secrets |
 
@@ -210,7 +216,7 @@ No crash and no restart in any case; the looped-back output kept its rate of 50 
 | MF-OBS-6 | gap | see MF-TIM-3. `clock_mtl_minus_host_tai_ns` and `ptp_locked` exist |
 | MF-OBS-7 | gap | no metric |
 | MF-OBS-8 | met | per essence: incomplete frames, lost packets per leg, write errors, late frames, read timeouts, late reads, invalid grains, flow not found |
-| MF-OBS-11 | met | lab: 47 metric names, each with a `# TYPE` line |
+| MF-OBS-11 | met | lab: 47 metric names, each with a `# TYPE` line; histograms have the `+Inf` bucket, `_sum` and `_count`; whole numbers are written exactly up to 10^15 (`src/ops/metrics.cpp`) |
 | MF-OBS-9 | met | MTL statistics are read by one stats thread, `/metrics` only reads its copy (decision 2026-10-11) |
 | MF-OBS-10 | met | JSON lines on stdout with `level`; `log::RateLimiter` |
 

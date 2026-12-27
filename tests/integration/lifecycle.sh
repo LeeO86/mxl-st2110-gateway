@@ -299,6 +299,32 @@ wait_until 10 "restored_activation_disabled logged" restored_logged
 patch_staged "$BASE" receivers "$rid" '{"master_enable": false, "activation": {"mode": "activate_immediate"}}'
 pass "a stale saved route comes up disabled with restore_rejected; a disable is accepted"
 
+# ---- a group edit with a format change: IS-04 and IS-05 agree afterwards, for every Sender and Receiver
+python3 - "$BASE" "http://127.0.0.1:$ST2110_PORT" "$WORK/mxl/$SEED" <<'PY' || fail "IS-04 / IS-05 after a group edit"
+import json, os, sys, time, urllib.request
+base, st2110, domain = sys.argv[1:4]
+def get(url): return json.load(urllib.request.urlopen(url, timeout=5))
+group = next(g for g in get(f"{base}/api/v1/config")["file"]["groups"] if g["label"] == "CAM 1")
+group["video"][0]["rate"] = "25/1"
+req = urllib.request.Request(f"{base}/api/v1/groups/{group['uid']}", json.dumps(group).encode(), {"Content-Type": "application/json"}, method="PUT")
+urllib.request.urlopen(req, timeout=10)
+time.sleep(2)
+for node in (base, st2110):
+    for kind, other in (("senders", "receiver_id"), ("receivers", "sender_id")):
+        for r in get(f"{node}/x-nmos/node/v1.3/{kind}"):
+            active = get(f"{node}/x-nmos/connection/v1.2/single/{kind}/{r['id']}/active")
+            assert r["subscription"]["active"] == active["master_enable"], f"{kind} {r['label']}: IS-04 {r['subscription']}, IS-05 master_enable {active['master_enable']}"
+            assert r["subscription"][other] == active[other], f"{kind} {r['label']}: IS-04 {r['subscription']}, IS-05 {other} {active[other]}"
+sender = next(s for s in get(f"{base}/x-nmos/node/v1.3/senders") if s["label"] == "CAM 1 V")
+flow = next(f for f in get(f"{base}/x-nmos/node/v1.3/flows") if f["id"] == sender["flow_id"])
+assert flow["grain_rate"] == {"numerator": 25, "denominator": 1}, flow["grain_rate"]
+params = get(f"{base}/x-nmos/connection/v1.2/single/senders/{sender['id']}/active")["transport_params"][0]
+assert params["mxl_flow_id"] == sender["flow_id"], (params, sender["flow_id"])
+on_disk = json.load(open(os.path.join(domain, sender["flow_id"] + ".mxl-flow", "flow_def.json")))
+assert on_disk["grain_rate"] == {"numerator": 25, "denominator": 1}, on_disk["grain_rate"]
+PY
+pass "group edit 50p -> 25p: IS-04 subscription = IS-05 /active everywhere; flow, IS-05 flow id and the flow on disk agree"
+
 # ---- the registry fails and comes back empty: /readyz stays 200 and says so, the node registers again
 kill "$REG_PID"
 registered() { [[ "$(json "$BASE/readyz" 'j["nmos_registered"]')" == "$1" ]]; }
