@@ -12,6 +12,7 @@
 #include "mxlbridge/domainscan.hpp"
 #include "util/fs.hpp"
 #include "util/logging.hpp"
+#include "util/strings.hpp"
 
 namespace mxlgw::mxlbridge
 {
@@ -150,6 +151,7 @@ namespace mxlgw::mxlbridge
                 std::int64_t present = -1;
                 try
                 {
+                    util::checkJsonDepth(*text);
                     auto const j = nlohmann::json::parse(*text);
                     if (j.contains(historyDurationOption) && j[historyDurationOption].is_number_integer())
                     {

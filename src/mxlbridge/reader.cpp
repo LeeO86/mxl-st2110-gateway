@@ -4,6 +4,7 @@
 #include <mxl/dataformat.h>
 
 #include "util/logging.hpp"
+#include "util/strings.hpp"
 
 namespace mxlgw::mxlbridge
 {
@@ -63,6 +64,7 @@ namespace mxlgw::mxlbridge
         auto const text = _instance->flowDef(_flowId);
         try
         {
+            util::checkJsonDepth(text);
             _flowDef = text.empty() ? nlohmann::json() : nlohmann::json::parse(text);
         }
         catch (std::exception const&)

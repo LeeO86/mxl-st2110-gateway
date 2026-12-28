@@ -71,6 +71,38 @@ TEST_CASE("strings")
     CHECK(util::toLower("AbC") == "abc");
 }
 
+TEST_CASE("json depth: more than 64 open arrays or objects are refused before the parse")
+{
+    auto const nested = [](std::size_t n, std::string const& open, std::string const& close)
+    {
+        std::string s;
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            s += open;
+        }
+        s += "1";
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            s += close;
+        }
+        return s;
+    };
+    CHECK_NOTHROW(util::checkJsonDepth(nested(64, "[", "]")));
+    CHECK_NOTHROW(util::checkJsonDepth(nested(64, "{\"a\":", "}")));
+    CHECK_THROWS_AS(util::checkJsonDepth(nested(65, "[", "]")), std::invalid_argument);
+    CHECK_THROWS_AS(util::checkJsonDepth(nested(100000, "{\"a\":", "}")), std::invalid_argument);
+    CHECK_THROWS_AS(util::checkJsonDepth(std::string(100000, '[')), std::invalid_argument);
+    // brackets inside strings do not count, an escaped quote does not end the string
+    CHECK_NOTHROW(util::checkJsonDepth("{\"a\":\"" + std::string(1000, '[') + "\\\"" + std::string(1000, '{') + "\"}"));
+    // siblings do not add up
+    std::string wide = "[";
+    for (int i = 0; i < 1000; ++i)
+    {
+        wide += "[],{},";
+    }
+    CHECK_NOTHROW(util::checkJsonDepth(wide + "1]"));
+}
+
 TEST_CASE("cpu lists")
 {
     auto const set = util::parseCpuList("4-9,12,14-15");

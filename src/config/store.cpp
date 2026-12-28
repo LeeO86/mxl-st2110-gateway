@@ -8,6 +8,7 @@
 #include "config/minimal_embedded.hpp"
 #include "util/fs.hpp"
 #include "util/logging.hpp"
+#include "util/strings.hpp"
 #include "util/uuid.hpp"
 
 namespace mxlgw::config
@@ -25,9 +26,10 @@ namespace mxlgw::config
         {
             try
             {
+                util::checkJsonDepth(text);
                 return ojson::parse(text);
             }
-            catch (nlohmann::json::parse_error const& ex)
+            catch (std::exception const& ex)
             {
                 errors.push_back({"", std::string("invalid JSON: ") + ex.what()});
                 return ojson();
