@@ -34,4 +34,9 @@ namespace mxlgw::util
 
     /// Device id of "/" (to detect a path living on the container root filesystem).
     std::optional<std::uint64_t> deviceOf(std::string const& path);
+
+    /// Raises the soft limit of open files to the hard limit and returns the limit now in effect. The usual
+    /// soft limit of 1024 is reached by about a thousand open HTTP connections; the HTTP server then cannot
+    /// accept the health probes any more.
+    std::uint64_t raiseOpenFileLimit();
 }

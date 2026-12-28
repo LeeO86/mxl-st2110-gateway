@@ -22,7 +22,8 @@ Class: **gateway** (ST 2110 to and from MXL), permanent or per production.
 | MF-STA-1 | No `STATE_DIR`; the state directory is the directory of `MXLGW_CONFIG`. |
 | MF-REL-7 | Examples use private addresses (`10.x`), not the documentation ranges. |
 | MF-REL-8 | Release notes are the changelog section plus tag and digest; MXL commit, platform work and hardware test state are not a fixed part. |
-| MF-HLT-4, MF-SHD-5 | Not tested (probe time under full load, start after SIGKILL). |
+| MF-HLT-4 | Probe time under full load not measured. Idle HTTP connections up to the hard limit of open files take `/livez` and `/readyz` away while they stay open (no receive time-out, no connection limit in the HTTP server). |
+| MF-SHD-5 | Not tested (start after SIGKILL). |
 
 ## 1.5 Conformance
 
@@ -153,7 +154,7 @@ No crash and no restart in any case; the looped-back output kept its rate of 50 
 | MF-HLT-1 | met (partly) | `/livez` depends on nothing outside the process (`src/ops/webapi.cpp`). It does not look at the media engine: a stalled MTL is seen in `/readyz` and the metrics, not in `/livez` |
 | MF-HLT-2 | met | `src/ops/health.cpp`, `tests/unit/test_ops.cpp`, `lifecycle.sh` (CI); lab: never registered → 503 `nmos_not_registered`; registry lost later → 200, `"nmos_registered": false`, metric 0. Note: `/readyz` can be 200 up to about a second before the ST 2110 node API answers and before the output flows exist on disk (measured 0.1–1.0 s on the mock backend) |
 | MF-HLT-3 | met | waiting flows and missing sources do not count (`late-flow.sh`). PTP lock and the clock offset are the gateway's own time reference; `ptp.require_lock=false` switches that off |
-| MF-HLT-4 | gap (not verified) | not measured under full load |
+| MF-HLT-4 | gap | Not measured under full media load. Idle connections: the gateway raises its soft limit of open files to the hard limit at start, so about 1200 open connections that send nothing no longer take `/livez` away where the hard limit is higher than 1024 (lab: soft 1024, hard 65536: health answers; `tests/unit/test_util.cpp`). Still open: the HTTP server (cpprestsdk, through nmos-cpp) has no receive time-out for a request and no upper limit of connections. With as many idle connections as the hard limit allows (lab: hard limit 1024) `/livez` and `/readyz` do not answer until they close; the process and the media go on, and it recovers by itself |
 | MF-HLT-5 | met | `/livez` answers during DPDK initialisation, `/readyz` is 503 until MTL is up |
 | MF-HLT-6 | met | README "Exit codes"; `lifecycle.sh`, `smoke.sh`. Also 1 (runtime failure) and 130 (SIGINT) |
 
