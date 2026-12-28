@@ -21,6 +21,7 @@
 #include "util/fs.hpp"
 #include "util/logging.hpp"
 #include "util/net.hpp"
+#include "util/strings.hpp"
 #include "util/threading.hpp"
 #include "version.hpp"
 
@@ -755,6 +756,7 @@ namespace mxlgw::app
         nlohmann::json def;
         try
         {
+            util::checkJsonDepth(*text);
             def = nlohmann::json::parse(*text);
         }
         catch (std::exception const&)
@@ -998,7 +1000,8 @@ namespace mxlgw::app
                              {"rx_bytes", p.rxBytes},
                              {"tx_bytes", p.txBytes},
                              {"rx_errors", p.rxErrors},
-                             {"rx_missed", p.rxMissed}});
+                             {"rx_missed", p.rxMissed},
+                             {"rx_nombuf", p.rxNoMbuf}});
         }
         return {{"backend", st.backend},
                 {"test_backend", st.testBackend},

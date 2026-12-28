@@ -108,7 +108,7 @@ namespace mxlgw::media::mtlimpl
                 {
                     return {};
                 }
-                auto out = rxStats(s.common, s.stat_frames_incomplete);
+                auto out = rxStats(s.common, _completeSeen);
                 // VERIFIED: OpenVisualCloud/Media-Transport-Library@v26.09 lib/src/st2110/st_rx_audio_session.c:267-273,479-499 —
                 // a block that finds no free frame buffer (the worker is more than rxBufferNs behind) is dropped before st30p
                 // sees it, so st30p's stat_frames_dropped stays 0; every packet of it, on every leg, counts once in
@@ -124,6 +124,7 @@ namespace mxlgw::media::mtlimpl
             Context _ctx;
             AudioParams _params;
             st30p_rx_handle _handle = nullptr;
+            mutable std::uint64_t _completeSeen = 0;
             st30_frame* _current = nullptr;
             std::chrono::nanoseconds _timeout{20'000'000};
         };

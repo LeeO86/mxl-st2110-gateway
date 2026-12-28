@@ -164,7 +164,7 @@ namespace mxlgw::media
             throw std::runtime_error("rate " + r.toString() + " is not supported by MTL");
         }
 
-        SessionStats rxStats(st_rx_user_stats const& c, std::uint64_t incomplete)
+        SessionStats rxStats(st_rx_user_stats const& c, std::uint64_t& completeSeen)
         {
             SessionStats s;
             for (std::size_t i = 0; i < 2; ++i)
@@ -174,8 +174,13 @@ namespace mxlgw::media
                 s.legs[i].lost = c.port[i].lost_packets;
             }
             s.packets = c.stat_pkts_received;
-            s.framesIncomplete = incomplete + c.stat_frames_corrupted;
-            s.framesComplete = c.stat_frames_received > s.framesIncomplete ? c.stat_frames_received - s.framesIncomplete : 0;
+            // VERIFIED: OpenVisualCloud/Media-Transport-Library@v26.09 lib/src/st2110/pipeline/st20_pipeline_rx.c:918-920 (st30: 349-351,
+            // st40: 140-142) — stat_frames_received counts every frame handed to the application, stat_frames_corrupted those of
+            // them that are incomplete. The transport's stat_frames_incomplete counts the same frames once more, so it is not added.
+            s.framesIncomplete = c.stat_frames_corrupted;
+            // The two counters are read one after the other: never report less than before (a counter must not fall).
+            completeSeen = std::max(completeSeen, c.stat_frames_received > c.stat_frames_corrupted ? c.stat_frames_received - c.stat_frames_corrupted : 0);
+            s.framesComplete = completeSeen;
             s.framesDropped = c.stat_frames_dropped;
             s.wrongPayloadType = c.stat_pkts_wrong_pt_dropped;
             return s;
@@ -629,7 +634,8 @@ namespace mxlgw::media
                         ps.rxBytes = stats.rx_bytes;
                         ps.txBytes = stats.tx_bytes;
                         ps.rxErrors = stats.rx_err_packets;
-                        ps.rxMissed = stats.rx_hw_dropped_packets + stats.rx_nombuf_packets;
+                        ps.rxMissed = stats.rx_hw_dropped_packets;
+                        ps.rxNoMbuf = stats.rx_nombuf_packets;
                     }
                     st.ports.push_back(ps);
                 }

@@ -402,6 +402,7 @@ TEST_CASE("metrics export covers every §12.1 family in valid exposition format"
                              "mxl_st2110_gateway_nic_tx_bytes_total",
                              "mxl_st2110_gateway_nic_rx_errors_total",
                              "mxl_st2110_gateway_nic_rx_missed_total",
+                             "mxl_st2110_gateway_nic_rx_nombuf_total",
                              "mxl_st2110_gateway_essence_state",
                              "mxl_st2110_gateway_rx_frames_total",
                              "mxl_st2110_gateway_rx_leg_packets_total",

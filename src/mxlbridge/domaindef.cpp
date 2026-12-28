@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "mxlbridge/domaindef.hpp"
 
+#include "util/strings.hpp"
+
 #include <filesystem>
 
 namespace mxlgw::mxlbridge
@@ -10,6 +12,7 @@ namespace mxlgw::mxlbridge
         nlohmann::json j;
         try
         {
+            util::checkJsonDepth(text);
             j = nlohmann::json::parse(text);
         }
         catch (std::exception const& ex)

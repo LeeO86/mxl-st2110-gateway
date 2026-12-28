@@ -203,7 +203,7 @@ namespace mxlgw::media
         std::string bindMode; // "pf", "vf", "kernel", "mock"
         std::string driver;
         std::string ddpPackage;
-        std::uint64_t rxPackets = 0, txPackets = 0, rxBytes = 0, txBytes = 0, rxErrors = 0, rxMissed = 0;
+        std::uint64_t rxPackets = 0, txPackets = 0, rxBytes = 0, txBytes = 0, rxErrors = 0, rxMissed = 0, rxNoMbuf = 0;
     };
 
     struct PtpPortStatus

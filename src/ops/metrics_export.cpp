@@ -97,7 +97,8 @@ namespace mxlgw::ops
                 out.counter("mxl_st2110_gateway_nic_rx_bytes_total", "Bytes received on the port", port, d(p.rxBytes));
                 out.counter("mxl_st2110_gateway_nic_tx_bytes_total", "Bytes sent on the port", port, d(p.txBytes));
                 out.counter("mxl_st2110_gateway_nic_rx_errors_total", "Erroneous packets received", port, d(p.rxErrors));
-                out.counter("mxl_st2110_gateway_nic_rx_missed_total", "Packets dropped by the NIC (no RX buffer)", port, d(p.rxMissed));
+                out.counter("mxl_st2110_gateway_nic_rx_missed_total", "Packets dropped by the NIC (RX queue full)", port, d(p.rxMissed));
+                out.counter("mxl_st2110_gateway_nic_rx_nombuf_total", "RX buffer allocations that failed (packet buffer pool empty)", port, d(p.rxNoMbuf));
             }
         }
 

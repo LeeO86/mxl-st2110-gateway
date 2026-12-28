@@ -23,6 +23,9 @@ namespace mxlgw::group
         constexpr auto workerPoll = std::chrono::milliseconds(20);
         constexpr std::int64_t noSignalAfterNs = 1'000'000'000;
         constexpr std::uint64_t noIndex = ~std::uint64_t{0};
+        // How far behind the last committed grain an incomplete frame may be to count as "handed over late by MTL":
+        // MTL keeps at most two frames open (ST_VIDEO_RX_REC_NUM_OFO).
+        constexpr std::uint64_t lateIncompleteWindow = 2;
 
         // The payload type the sender's SDP announced; the essence's configured one without an SDP.
         int payloadTypeFor(RtpTarget const& target, int configured)
@@ -616,6 +619,20 @@ namespace mxlgw::group
             noteParityCorrected(slot.index, meta.secondField);
         }
         auto const flags = meta.complete ? 0u : static_cast<std::uint32_t>(MXL_GRAIN_FLAG_INVALID);
+        // VERIFIED: OpenVisualCloud/Media-Transport-Library@v26.09 lib/src/st2110/st_rx_video_session.c:1211-1222 — a frame with
+        // missing packets stays in its slot until the slot is needed again. An ST 2022-7 session has two slots, so MTL hands
+        // such a frame over only when the frame after next starts: behind its complete successor.
+        // VERIFIED: dmf-mxl/mxl@218ddaa lib/internal/src/PosixDiscreteFlowWriter.cpp:97-113 — opening the successor marked the
+        // skipped grain invalid, so readers already see this frame as an invalid grain. Nothing is left to write, and it is
+        // not an MXL write error. (The frame is counted by the session: rx_frames_total{result="incomplete"}.)
+        auto const rejected = [&]
+        {
+            auto const last = _lastCommitted.load(std::memory_order_acquire);
+            if (meta.complete || last == noIndex || slot.index > last || last - slot.index >= lateIncompleteWindow)
+            {
+                noteRejected();
+            }
+        };
         switch (slot.kind)
         {
             case SlotKind::Grain:
@@ -654,7 +671,7 @@ namespace mxlgw::group
                 if (last != noIndex && slot.index <= last)
                 {
                     _grainOpen.store(false, std::memory_order_release);
-                    noteRejected();
+                    rejected();
                     break;
                 }
                 mxlGrainInfo info{};
@@ -687,7 +704,7 @@ namespace mxlgw::group
                 }
                 break;
             }
-            case SlotKind::Reject: noteRejected(); break;
+            case SlotKind::Reject: rejected(); break;
             case SlotKind::Short: noteShortGrain(slot.info.grainSize); break;
             case SlotKind::Discard:
             case SlotKind::Empty: break;

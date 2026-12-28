@@ -3,6 +3,7 @@
 
 #include <cctype>
 #include <charconv>
+#include <stdexcept>
 
 namespace mxlgw::util
 {
@@ -142,5 +143,41 @@ namespace mxlgw::util
             return std::nullopt;
         }
         return Rational{*n, *d};
+    }
+
+    void checkJsonDepth(std::string_view text)
+    {
+        int depth = 0;
+        bool inString = false;
+        for (std::size_t i = 0; i < text.size(); ++i)
+        {
+            char const c = text[i];
+            if (inString)
+            {
+                if (c == '\\')
+                {
+                    ++i;
+                }
+                else if (c == '"')
+                {
+                    inString = false;
+                }
+            }
+            else if (c == '"')
+            {
+                inString = true;
+            }
+            else if (c == '[' || c == '{')
+            {
+                if (++depth > maxJsonDepth)
+                {
+                    throw std::invalid_argument("JSON is nested deeper than " + std::to_string(maxJsonDepth) + " levels");
+                }
+            }
+            else if (c == ']' || c == '}')
+            {
+                --depth;
+            }
+        }
     }
 }

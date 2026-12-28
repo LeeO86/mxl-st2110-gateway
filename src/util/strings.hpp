@@ -33,4 +33,10 @@ namespace mxlgw::util
 
     /// "50/1", "30000/1001" or "25".
     std::optional<Rational> parseRational(std::string_view text);
+
+    inline constexpr int maxJsonDepth = 64;
+    /// Call before parsing JSON from outside (HTTP bodies, files, flow definitions of others). Throws
+    /// std::invalid_argument when more than maxJsonDepth arrays/objects are open at once: the parser accepts any
+    /// depth, but copying, dumping or freeing such a value recurses once per level and overflows the stack.
+    void checkJsonDepth(std::string_view text);
 }
