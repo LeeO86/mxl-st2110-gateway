@@ -140,7 +140,7 @@ No crash and no restart in any case; the looped-back output kept its rate of 50 
 |---|---|---|
 | MF-NET-1 | met | `NMOS_PORT`, `NMOS_PORT + 1` (`MXLGW_NODE_ST2110_HTTP_PORT`), `WEB_PORT`; no WebSocket port |
 | MF-NET-2 | met | `lifecycle.sh` second instance; lab on ports 44000/44001 |
-| MF-NET-3 | met | `lifecycle.sh`: a taken port exits 75 |
+| MF-NET-3 | met | `lifecycle.sh` (CI): a taken port exits 75. nmos-cpp does not report a failed bind, so the gateway looks for its own listening socket on each port after opening (`util::processListensOn`). Lab: port taken on IPv4 (any address or one address) gives exit 75 for `NMOS_PORT` and for `NMOS_PORT + 1`, in setup mode and with a configuration. Not an error: another process that listens on the same port number on IPv6 only. The gateway then holds the IPv4 port and answers itself on every address it announces (IPv4 literals) |
 | MF-NET-4 | met, with reason | host network is needed for DPDK ports and documented; the test backends run on a container network (`smoke.sh`) |
 | MF-NET-5 | n/a | no optional control listeners |
 | MF-NET-6 | n/a | no internal listeners |
