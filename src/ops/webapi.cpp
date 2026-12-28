@@ -7,6 +7,7 @@
 #include "config/schema.hpp"
 #include "ops/statusz.hpp"
 #include "util/logging.hpp"
+#include "util/strings.hpp"
 
 namespace mxlgw::ops
 {
@@ -34,6 +35,7 @@ namespace mxlgw::ops
         {
             try
             {
+                util::checkJsonDepth(req.body);
                 return ojson::parse(req.body);
             }
             catch (std::exception const& ex)

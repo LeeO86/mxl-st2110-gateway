@@ -123,6 +123,7 @@ namespace mxlgw::mxlbridge
                 {
                     try
                     {
+                        util::checkJsonDepth(*text);
                         entry.flowDef = nlohmann::json::parse(*text);
                     }
                     catch (...)

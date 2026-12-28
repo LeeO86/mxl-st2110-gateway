@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Video ingest with packet loss on both legs: an incomplete frame no longer counts as an MXL write error. With ST 2022-7, MTL keeps a frame with missing packets until it needs the frame slot again, so it hands the frame over behind its complete successor. The gateway could not write it any more (MXL had already marked that grain invalid when the successor was opened) and counted `mxl_st2110_gateway_mxl_write_errors_total` once per such frame: with every second frame incomplete, half of all frames showed as write errors. Readers saw and see these frames as invalid grains. A complete frame behind the last committed grain is still a write error.
 - `mxl_st2110_gateway_rx_frames_total`: `result="incomplete"` counted every incomplete frame twice, and `result="complete"` had them subtracted twice, so it was too small and could fall. Both now come from the same MTL counters (frames handed over, and how many of them were incomplete), for video, audio and ANC. `complete` never falls while a receiver runs.
 - `mxl_st2110_gateway_nic_rx_missed_total` was the sum of two different MTL counters. It is now only the packets the NIC dropped because its RX queue was full.
+- A request with very deep JSON could end the process. JSON with more than 64 nested arrays or objects is now refused before it is parsed: HTTP 400 on the web API, an invalid configuration file exits 78 as before, a flow or domain definition of another program is ignored like any other invalid file.
 
 ### Added
 

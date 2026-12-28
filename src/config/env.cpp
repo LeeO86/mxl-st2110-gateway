@@ -178,6 +178,7 @@ namespace mxlgw::config
                     }
                     try
                     {
+                        util::checkJsonDepth(text);
                         auto j = json::parse(text);
                         if (!j.is_object())
                         {
@@ -186,7 +187,7 @@ namespace mxlgw::config
                         }
                         return j;
                     }
-                    catch (json::parse_error const& ex)
+                    catch (std::exception const& ex)
                     {
                         error = std::string("invalid JSON: ") + ex.what();
                         return std::nullopt;

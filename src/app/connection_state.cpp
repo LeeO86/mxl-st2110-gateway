@@ -5,6 +5,7 @@
 
 #include "util/fs.hpp"
 #include "util/logging.hpp"
+#include "util/strings.hpp"
 
 namespace mxlgw::app
 {
@@ -23,6 +24,7 @@ namespace mxlgw::app
         }
         try
         {
+            util::checkJsonDepth(*text);
             auto const j = nlohmann::json::parse(*text);
             if (j.contains("resources") && j["resources"].is_object())
             {
