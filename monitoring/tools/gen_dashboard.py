@@ -34,6 +34,9 @@ METRICS = {
     "mxl_st2110_gateway_ingest_audio_commit_age_seconds", "mxl_st2110_gateway_ingest_audio_commit_age_max_seconds",
     "mxl_st2110_gateway_mxl_grains_written_total", "mxl_st2110_gateway_mxl_samples_written_total", "mxl_st2110_gateway_mxl_write_errors_total",
     "mxl_st2110_gateway_rx_field_parity_corrected_total", "mxl_st2110_gateway_sender_enabled", "mxl_st2110_gateway_input_missing_samples_total",
+    "mxl_st2110_gateway_ingest_video_commit_age_seconds", "mxl_st2110_gateway_ingest_video_commit_age_max_seconds",
+    "mxl_st2110_gateway_tx_leg_packets_total", "mxl_st2110_gateway_tx_leg_bytes_total",
+    "mxl_st2110_gateway_timing_trusted", "mxl_st2110_gateway_realtime_active",
     "mxl_st2110_gateway_mxl_grains_read_total", "mxl_st2110_gateway_mxl_read_timeouts_total", "mxl_st2110_gateway_mxl_late_reads_total",
     "mxl_st2110_gateway_mxl_grains_invalid_total", "mxl_st2110_gateway_mxl_grains_short_total", "mxl_st2110_gateway_mxl_flow_not_found_total", "mxl_st2110_gateway_mxl_read_lag_grains",
     "mxl_st2110_gateway_mxl_reader_info", "mxl_st2110_gateway_mxl_discovered_domains",
@@ -304,6 +307,13 @@ def build():
     ], unit="s", min_zero=True,
         description="Audio ingest: how long after the end of each block it became readable in MXL. A reader (mixer) needs at least the max as its delay."), 24, 7)
 
+    L.add(timeseries("Video commit age", [
+        (f"mxl_st2110_gateway_ingest_video_commit_age_max_seconds{{{ingest}}}", "{{group}} / {{essence}} max (10-20 s)"),
+        (f"histogram_quantile(0.999, sum by (instance, group, essence, le) (rate(mxl_st2110_gateway_ingest_video_commit_age_seconds_bucket{{{ingest}}}[$__rate_interval])))",
+         "{{group}} / {{essence}} p99.9"),
+    ], unit="s", min_zero=True,
+        description="Video ingest: how old the picture is when it becomes readable in MXL. About one frame time is the minimum."), 24, 7)
+
     # ------------------------------------------------------------------ Egress
     L.row("Egress (MXL → ST 2110)")
     egress = f'{ESS}, direction="egress"'
@@ -330,6 +340,8 @@ def build():
                 renames={"domain_kind": "kind", "domain_id": "domain id", "domain_path": "path", "flow_id": "flow id"},
                 overrides=[text_colour_override("kind", [("mirror", "purple"), ("discovered", "blue"), ("configured", "green")])],
                 description="Domain each enabled MXL Receiver reads from; mirror = replicated by mxl-fabrics-agent (§8.6)."), 12, 8)
+    L.add(timeseries("TX packets per leg", [(f"rate(mxl_st2110_gateway_tx_leg_packets_total{{{egress}}}[$__rate_interval])", "{{group}} / {{essence}} leg {{leg}}")],
+                     unit="pps", min_zero=True), 24, 7)
     L.add(timeseries("Grains read", [(f"rate(mxl_st2110_gateway_mxl_grains_read_total{{{egress}}}[$__rate_interval])", "{{group}} / {{essence}}")], unit="ops", min_zero=True), 12, 7)
     L.add(timeseries("Essences by state", [(f"sum by (state) (mxl_st2110_gateway_essence_state{{{ESS}}})", "{{state}}")], stack=True, min_zero=True), 12, 7)
 
