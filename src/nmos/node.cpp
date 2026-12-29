@@ -232,7 +232,21 @@ namespace mxlgw::nmosnode
                                                                                     slog::base_gate&) { validateStaged(r, c, staged); })
                                       .on_resolve_auto([this](nmos::resource const& r, nmos::resource const& c, value& params) { resolveAuto(r, c, params); })
                                       .on_set_transportfile([this](nmos::resource const& s, nmos::resource const& c, value& tf) { setTransportFile(s, c, tf); })
-                                      .on_connection_activated([this](nmos::resource const& r, nmos::resource const& c) { onActivated(r, c); });
+                                      .on_connection_activated([this](nmos::resource const& r, nmos::resource const& c) { onActivated(r, c); })
+                                      // Not an authorization, everything is allowed: the only hook that sees the client of a request.
+                                      .on_validate_authorization(
+                                          [this](nmos::experimental::scope const&) -> web::http::experimental::listener::route_handler
+                                          {
+                                              return [this](web::http::http_request request, web::http::http_response, utility::string_t const&,
+                                                            web::http::experimental::listener::route_parameters const&)
+                                              {
+                                                  if (request.method() == web::http::methods::PATCH || request.method() == web::http::methods::POST)
+                                                  {
+                                                      rememberClient(utility::us2s(request.request_uri().path()), utility::us2s(request.remote_address()));
+                                                  }
+                                                  return pplx::task_from_result(true);
+                                              };
+                                          });
             _server.emplace(nmos::experimental::make_node_server(_model, implementation, _logModel, nmosGate()));
             if (_setup.routes != nullptr)
             {
@@ -382,9 +396,33 @@ namespace mxlgw::nmosnode
                     changed.push_back(uid);
                 }
             }
+            std::set<util::Uuid> known;
+            for (auto const& g : config.groups)
+            {
+                known.insert(g.uid);
+            }
             for (auto const& uid : removed)
             {
-                eraseGroup(uid, nullptr, true);
+                // A disabled ingest group keeps what a controller chose for its MXL Senders, also a scheduled activation:
+                // a sender that was switched off stays off when the group is enabled again.
+                bool const park = mxl() && _groups.at(uid).direction == config::Direction::Ingest && known.count(uid) != 0;
+                eraseGroup(uid, park ? &_parked[uid] : nullptr, !park);
+            }
+            for (auto it = _parked.begin(); it != _parked.end();)
+            {
+                if (known.count(it->first) != 0)
+                {
+                    ++it;
+                    continue;
+                }
+                for (auto const& [id, state] : it->second)
+                {
+                    if (auto const uuid = util::parseUuid(id); uuid && _setup.connections != nullptr)
+                    {
+                        _setup.connections->erase(*uuid);
+                    }
+                }
+                it = _parked.erase(it);
             }
             for (auto const& uid : changed)
             {
@@ -395,7 +433,8 @@ namespace mxlgw::nmosnode
             }
             for (auto const& uid : added)
             {
-                insertGroup(*wanted[uid], {});
+                insertGroup(*wanted[uid], _parked[uid]);
+                _parked.erase(uid);
             }
             _setup.config = config;
             updateDevice();
@@ -715,6 +754,23 @@ namespace mxlgw::nmosnode
             return it == _domainIds.end() ? util::Uuid{} : it->second;
         }
 
+        /// A group rebuild (§9.3) keeps /active without a new activation, so the new IS-04 resource must be told:
+        /// its `subscription` would stay at the default (inactive) while IS-05 says enabled.
+        static void keepSubscription(nmos::resource& resource, nmos::resource const& connection, std::map<nmos::id, std::pair<value, value>> const& keep)
+        {
+            if (keep.find(connection.id) == keep.end())
+            {
+                return;
+            }
+            auto const& active = connection.data.at(nmos::fields::endpoint_active);
+            auto const& other = active.has_field(nmos::fields::sender_id)     ? active.at(nmos::fields::sender_id)
+                                : active.has_field(nmos::fields::receiver_id) ? active.at(nmos::fields::receiver_id)
+                                                                              : value::null();
+            // As after an activation: IS-04 names the other end only while the connection is enabled.
+            bool const enabled = active.at(nmos::fields::master_enable).as_bool();
+            nmos::set_resource_subscription(resource, enabled, enabled && other.is_string() ? other.as_string() : nmos::id{}, nmos::tai_now());
+        }
+
         /// Staged + scheduled immediate activation (§7.6): saved /active, kept state or defaults.
         void stageInitial(nmos::resource& connection, value masterEnable, value transportParams)
         {
@@ -955,6 +1011,7 @@ namespace mxlgw::nmosnode
                     njson legs = app::defaultRtpReceiverParams(common, redundant);
                     stageInitial(rconn, value::boolean(!common.legs.empty()), toWeb(legs));
                 }
+                keepSubscription(receiver, rconn, keep);
                 nmos::insert_resource(_model.node_resources, std::move(receiver));
                 nmos::insert_resource(_model.connection_resources, std::move(rconn));
                 _refs[receiverId] = ref;
@@ -978,17 +1035,21 @@ namespace mxlgw::nmosnode
                 }
                 else
                 {
-                    // A format change minted a new flow UUID (§7.3): keep the activation, point it at the new flow.
+                    // A format change minted a new flow UUID (§7.3), a group edit may name another domain: keep the
+                    // activation, point it at the ids of today.
                     for (auto* endpoint : {&sconn.data[nmos::fields::endpoint_staged], &sconn.data[nmos::fields::endpoint_active]})
                     {
                         auto& legs = (*endpoint)[nmos::fields::transport_params];
-                        if (legs.size() > 0 && legs[0].has_field(U("mxl_flow_id")) && legs[0][U("mxl_flow_id")].is_string() &&
-                            legs[0][U("mxl_flow_id")].as_string() != U("auto"))
+                        for (auto const& [key, id] : {std::pair{U("mxl_domain_id"), domainId}, std::pair{U("mxl_flow_id"), flowId}})
                         {
-                            legs[0][U("mxl_flow_id")] = value::string(flowId);
+                            if (legs.size() > 0 && legs[0].has_field(key) && legs[0][key].is_string() && legs[0][key].as_string() != U("auto"))
+                            {
+                                legs[0][key] = value::string(id);
+                            }
                         }
                     }
                 }
+                keepSubscription(sender, sconn, keep);
                 nmos::insert_resource(_model.node_resources, std::move(sender));
                 nmos::insert_resource(_model.connection_resources, std::move(sconn));
                 _refs[senderId] = {g.uid, common.uid, type, g.direction, index, true, false};
@@ -1040,6 +1101,7 @@ namespace mxlgw::nmosnode
                 {
                     stageInitial(rconn, value::boolean(false), value_of({value_of({{U("mxl_domain_id"), U("auto")}, {U("mxl_flow_id"), value::null()}})}));
                 }
+                keepSubscription(receiver, rconn, keep);
                 nmos::insert_resource(_model.node_resources, std::move(receiver));
                 nmos::insert_resource(_model.connection_resources, std::move(rconn));
                 _refs[receiverId] = ref;
@@ -1070,6 +1132,7 @@ namespace mxlgw::nmosnode
                     auto const legs = app::defaultRtpSenderParams(common, redundant, _setup.config.nic.portPairs.front());
                     stageInitial(sconn, value::boolean(!common.legs.empty()), toWeb(legs));
                 }
+                keepSubscription(sender, sconn, keep);
                 nmos::insert_resource(_model.node_resources, std::move(sender));
                 nmos::insert_resource(_model.connection_resources, std::move(sconn));
                 _refs[senderId] = {g.uid, common.uid, type, g.direction, index, true, true};
@@ -1343,6 +1406,14 @@ namespace mxlgw::nmosnode
             }
             if (ref->sender)
             {
+                // A sender has one domain and one flow: null means these, like "auto" (BCP-007-03).
+                for (auto const* key : {U("mxl_domain_id"), U("mxl_flow_id")})
+                {
+                    if (params[0].has_field(key) && params[0].at(key).is_null())
+                    {
+                        params[0][key] = value::string(U("auto"));
+                    }
+                }
                 auto const domainId = us(groupDomainId(*g).toString());
                 nmos::details::resolve_auto(params[0], nmos::fields::mxl_domain_id, [&] { return value::string(domainId); });
                 nmos::details::resolve_auto(params[0], nmos::fields::mxl_flow_id,
@@ -1454,6 +1525,7 @@ namespace mxlgw::nmosnode
             a.sender = ref->sender;
             a.transport = ref->rtp ? "rtp" : "mxl";
             a.active = toNl(nmos::fields::endpoint_active(connection.data));
+            a.client = clientOf(connection.id);
             {
                 std::lock_guard const lock{_restoreMutex};
                 if (auto const it = _restoreRejected.find(connection.id); it != _restoreRejected.end())
@@ -1464,6 +1536,40 @@ namespace mxlgw::nmosnode
             }
             _callbacks.activated(a);
             (void)resource;
+        }
+
+        /// The client of the last IS-05 request per own sender, and of the last bulk request (key ""), each with its number.
+        void rememberClient(std::string const& path, std::string const& address)
+        {
+            static std::string const single = "/single/senders/";
+            auto const at = path.find(single);
+            if (at == std::string::npos && path.find("/bulk/senders") == std::string::npos)
+            {
+                return;
+            }
+            auto const id = at != std::string::npos ? path.substr(at + single.size(), 36) : std::string{};
+            if (!id.empty())
+            {
+                // Only the own senders: a path can name any id, and the list must not grow.
+                auto lock = _model.read_lock();
+                if (auto const* ref = refOf(us(id)); ref == nullptr || !ref->sender)
+                {
+                    return;
+                }
+            }
+            std::lock_guard const lock{_clientMutex};
+            _clients[id] = {++_requests, address};
+        }
+
+        std::string clientOf(nmos::id const& sender)
+        {
+            std::lock_guard const lock{_clientMutex};
+            auto const of = [&](std::string const& id)
+            {
+                auto const it = _clients.find(id);
+                return it != _clients.end() ? it->second : std::pair<std::uint64_t, std::string>{};
+            };
+            return std::max(of(""), of(utility::us2s(sender))).second;
         }
 
         void onRegistration(web::uri const& uri)
@@ -1490,12 +1596,16 @@ namespace mxlgw::nmosnode
         std::map<std::string, util::Uuid> _domainIds;
         std::map<nmos::id, ResourceRef> _refs;
         std::map<util::Uuid, config::Group> _groups;
+        std::map<util::Uuid, std::map<nmos::id, std::pair<value, value>>> _parked; // MXL Senders of disabled groups: /staged, /active
         std::atomic<bool> _registered{false};
         mutable std::mutex _statusMutex;
         std::string _registrationUri;
         log::RateLimiter _unknownDomainLog{std::chrono::seconds(30)};
         std::mutex _restoreMutex;
         std::map<nmos::id, std::string> _restoreRejected; // connection id → reason, until its activation
+        std::mutex _clientMutex;
+        std::map<std::string, std::pair<std::uint64_t, std::string>> _clients;
+        std::uint64_t _requests = 0;
     };
 
     std::unique_ptr<Node> createNode(Setup setup, Callbacks callbacks)

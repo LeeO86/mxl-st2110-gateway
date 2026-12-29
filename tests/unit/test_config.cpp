@@ -140,11 +140,14 @@ TEST_CASE("semantic rules")
         j["groups"][1]["audio"][0]["defaults"]["legs"][0] = {{"multicast", "239.10.0.1"}, {"port", 20000}};
         CHECK(hasError(parse(j), "/groups/1/audio/0/defaults/legs/0"));
     }
-    SUBCASE("unique labels and uids")
+    SUBCASE("labels may repeat, uids may not")
     {
         auto j = testutil::sampleConfig();
         j["groups"][1]["label"] = "CAM 1";
-        CHECK(hasError(parse(j), "/groups/1/label"));
+        auto const same = parse(j);
+        REQUIRE(same.ok()); // allowed, but the gateway warns about it
+        CHECK(config::duplicateLabels(*same.config) == std::vector<std::string>{"CAM 1"});
+        CHECK(config::duplicateLabels(*parse(testutil::sampleConfig()).config).empty());
         j = testutil::sampleConfig();
         j["groups"][1]["video"][0]["uid"] = j["groups"][0]["video"][0]["uid"];
         CHECK(hasError(parse(j), "/groups/1/video/0/uid"));

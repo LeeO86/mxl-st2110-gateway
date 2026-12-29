@@ -7,7 +7,7 @@
 # (a controller that speaks only IS-05 v1.0): the ST 2110 node offers exactly those versions and the
 # matching sr-ctrl device controls, registers with a static registry at IS-04 v1.2, and an IS-05 v1.0 PATCH
 # with an SDP (audio, payload type 98 via a=rtpmap) activates and is restored after a restart. The MXL node
-# keeps IS-04 v1.3 / IS-05 v1.1, v1.2. An unknown or empty version list exits 78 at start.
+# keeps IS-04 v1.3 / IS-05 v1.1, v1.2. An unknown version or a list without one ("," - an empty variable is not set) exits 78.
 source "$(dirname "$0")/lib.sh"
 
 IMAGE="${1:?usage: nmos-versions.sh <image>}"
@@ -51,8 +51,8 @@ gateway_args=(--network host -v "$WORK/config":/config -v "$WORK/mxl":/Volumes/m
     -e MXL_DOMAIN_SCAN_PATH=/Volumes/mxl -e MXL_OUTPUT_DOMAIN_DIR="/Volumes/mxl/$SEED" -e SHUTDOWN_TIMEOUT_S=10
     -e MXLGW_NODE_ST2110_REGISTRY_DNS_SD=false -e MXLGW_NODE_ST2110_REGISTRY_ADDRESS=127.0.0.1 -e MXLGW_NODE_ST2110_REGISTRY_PORT="$REG_PORT")
 
-# ---- an unknown or empty version list is a configuration error: exit 78 before any port opens
-for bad in "MXLGW_NODE_IS05_VERSIONS=v1.3" "MXLGW_NODE_IS05_VERSIONS=" "MXLGW_NODE_IS04_VERSIONS=v1.3,1.2"; do
+# ---- an unknown version or a list without one is a configuration error: exit 78 before any port opens
+for bad in "MXLGW_NODE_IS05_VERSIONS=v1.3" "MXLGW_NODE_IS05_VERSIONS=," "MXLGW_NODE_IS04_VERSIONS=v1.3,1.2"; do
     IT_CONTAINERS+=("$GW-bad")
     set +e
     timeout 60 docker run --rm --name "$GW-bad" "${gateway_args[@]}" -e "$bad" "$IMAGE" >"$WORK/bad.log" 2>&1

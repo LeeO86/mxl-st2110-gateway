@@ -158,7 +158,12 @@ namespace mxlgw::ops
         Router r;
 
         // ---- health (§10)
-        r.add("GET", "/livez", [](HttpRequest const&) { return HttpResponse::json({{"status", "ok"}}); });
+        r.add("GET", "/livez",
+              [&services](HttpRequest const&)
+              {
+                  auto const stuck = services.stuckThreads();
+                  return stuck.empty() ? HttpResponse::json({{"status", "ok"}}) : HttpResponse::json({{"status", "stuck"}, {"threads", stuck}}, 503);
+              });
         r.add("GET", "/readyz",
               [&services](HttpRequest const&)
               {
@@ -270,7 +275,7 @@ namespace mxlgw::ops
                   {
                       return error;
                   }
-                  auto const result = services.store().validateFile(*body);
+                  auto const result = services.store().validateForSave(*body);
                   return HttpResponse::json({{"valid", result.ok()}, {"errors", errorsJson(result.errors)}});
               });
         r.add("GET", "/api/schema",

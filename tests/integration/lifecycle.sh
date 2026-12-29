@@ -32,10 +32,13 @@ import json, re, sys
 l = json.loads(sys.argv[1])
 assert re.fullmatch(r"[0-9a-f]{40}", l.get("io.dmf.mxl.revision", "")), "io.dmf.mxl.revision"
 assert l.get("org.opencontainers.image.source", "").startswith("https://github.com/"), "source"
-assert l.get("org.opencontainers.image.licenses") == "MIT", "licenses"
+assert l.get("org.opencontainers.image.licenses") == "MIT AND LicenseRef-Intel-ice-DDP", "licenses"
 assert "org.opencontainers.image.revision" in l, "revision"
 PY
 pass "image runs as 1000:1000 with the OCI and io.dmf.mxl.revision labels"
+docker run --rm --network none --entrypoint sh "$IMAGE" -c 'cd /usr/share/doc/mxl-st2110-gateway && test -s ubuntu-packages.txt &&
+    texts=$(sed -n "s/.*| .\(licenses\/[^ ]*txt\). |$/\1/p" THIRD_PARTY_LICENSES.md) && test -n "$texts" && ls -l $texts' >/dev/null || fail "licence list or a licence text is missing"
+pass "licence list and texts are in the image"
 
 # ---- mock registry
 python3 "$(dirname "$0")/mock_registry.py" --port "$REG_PORT" &

@@ -345,6 +345,9 @@ namespace mxlgw::config
     };
     ParseResult parseAndValidate(nlohmann::json const& effectiveJson);
 
+    /// Labels that two groups, or two essences of the same direction, share: allowed, but warned about.
+    std::vector<std::string> duplicateLabels(Config const& config);
+
     /// Formats errors as "pointer: message" lines.
     std::string formatErrors(ValidationErrors const& errors);
 }

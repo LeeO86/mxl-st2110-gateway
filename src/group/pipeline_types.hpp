@@ -81,6 +81,7 @@ namespace mxlgw::group
         // ingest
         bool receiverActive = false; // ST 2110 RX
         bool senderActive = false;   // MXL writer
+        bool senderEnabled = false;  // IS-05 master_enable of the MXL Sender
         media::SessionStats rx;
         std::uint64_t grainsWritten = 0;
         std::uint64_t samplesWritten = 0;
@@ -104,6 +105,7 @@ namespace mxlgw::group
         media::SessionStats tx;
         std::uint64_t grainsRead = 0;
         std::uint64_t readTimeouts = 0;
+        std::uint64_t missingSamples = 0; // audio: samples that were not there in time or were skipped
         std::uint64_t lateReads = 0;
         std::uint64_t grainsInvalid = 0;
         std::uint64_t grainsShort = 0; // video grains smaller than the format needs: egress replaces them, ingest drops them

@@ -33,6 +33,7 @@
 #include "mxlbridge/reader.hpp"
 #include "mxlbridge/writer.hpp"
 #include "timing/rtpclock.hpp"
+#include "util/heartbeat.hpp"
 
 using namespace mxlgw;
 using namespace std::chrono_literals;
@@ -368,13 +369,26 @@ namespace
             : handler(h)
         {}
 
-        void handOver(util::Rational rate, std::uint64_t index, bool complete)
+        /// The first packet of a frame: MTL asks for the buffer it converts into.
+        media::FrameMeta begin(util::Rational rate, std::uint64_t index, std::uint8_t** buffer = nullptr)
         {
             media::FrameMeta meta;
             meta.rtpTimestamp = timing::rtpAt(timing::indexToTimestamp(rate, index), timing::videoClockHz);
             meta.receiveTai = media::hostTaiNs();
+            auto* const data = handler.acquire(meta, meta.tag);
+            REQUIRE(data != nullptr);
+            if (buffer != nullptr)
+            {
+                *buffer = data;
+            }
+            return meta;
+        }
+
+        void handOver(util::Rational rate, std::uint64_t index, bool complete) { finish(begin(rate, index), complete); }
+
+        void finish(media::FrameMeta meta, bool complete)
+        {
             meta.complete = complete;
-            REQUIRE(handler.acquire(meta, meta.tag) != nullptr);
             {
                 std::lock_guard const lock{mutex};
                 ready.push_back(meta);
@@ -426,6 +440,70 @@ namespace
         std::unique_ptr<media::VideoTxSession> createVideoTx(media::VideoTxParams const& p) override { return inner->createVideoTx(p); }
         std::unique_ptr<media::AudioRxSession> createAudioRx(media::AudioParams const& p) override { return inner->createAudioRx(p); }
         std::unique_ptr<media::AudioTxSession> createAudioTx(media::AudioParams const& p) override { return inner->createAudioTx(p); }
+        std::unique_ptr<media::AncRxSession> createAncRx(media::AncParams const& p) override { return inner->createAncRx(p); }
+        std::unique_ptr<media::AncTxSession> createAncTx(media::AncParams const& p) override { return inner->createAncTx(p); }
+    };
+
+    /// Every session call of video and audio takes a second, like MTL while it waits for the ARP answer of a destination.
+    struct SlowBackend final : media::MediaBackend
+    {
+        static constexpr auto delay = 1000ms;
+
+        struct Tx final : media::VideoTxSession
+        {
+            std::unique_ptr<media::VideoTxSession> inner;
+            std::atomic<int>& calls;
+            Tx(std::unique_ptr<media::VideoTxSession> session, std::atomic<int>& c)
+                : inner(std::move(session))
+                , calls(c)
+            {}
+            ~Tx() override
+            {
+                std::this_thread::sleep_for(delay);
+                ++calls;
+            }
+            bool send(std::uint8_t const* v210, std::int64_t tai, bool second, std::chrono::nanoseconds timeout) override
+            {
+                return inner->send(v210, tai, second, timeout);
+            }
+            bool updateDestination(std::vector<media::LegAddress> const& legs) override
+            {
+                std::this_thread::sleep_for(delay);
+                ++calls;
+                return inner->updateDestination(legs);
+            }
+            media::SessionStats stats() const override { return inner->stats(); }
+        };
+
+        std::unique_ptr<media::MediaBackend> inner;
+        std::atomic<int>& calls; // finished slow calls
+
+        SlowBackend(std::unique_ptr<media::MediaBackend> backend, std::atomic<int>& c)
+            : inner(std::move(backend))
+            , calls(c)
+        {}
+
+        template <typename T>
+        T slow(T session)
+        {
+            std::this_thread::sleep_for(delay);
+            ++calls;
+            return session;
+        }
+
+        std::string name() const override { return inner->name(); }
+        std::int64_t ptpTimeNs() const override { return inner->ptpTimeNs(); }
+        media::BackendStatus status() const override { return inner->status(); }
+        std::unique_ptr<media::VideoRxSession> createVideoRx(media::VideoRxParams const& p, media::VideoRxHandler& h) override
+        {
+            return slow(inner->createVideoRx(p, h));
+        }
+        std::unique_ptr<media::VideoTxSession> createVideoTx(media::VideoTxParams const& p) override
+        {
+            return slow(std::make_unique<Tx>(inner->createVideoTx(p), calls));
+        }
+        std::unique_ptr<media::AudioRxSession> createAudioRx(media::AudioParams const& p) override { return slow(inner->createAudioRx(p)); }
+        std::unique_ptr<media::AudioTxSession> createAudioTx(media::AudioParams const& p) override { return slow(inner->createAudioTx(p)); }
         std::unique_ptr<media::AncRxSession> createAncRx(media::AncParams const& p) override { return inner->createAncRx(p); }
         std::unique_ptr<media::AncTxSession> createAncTx(media::AncParams const& p) override { return inner->createAncTx(p); }
     };
@@ -1063,6 +1141,103 @@ TEST_CASE("pipeline: an incomplete frame handed over behind its complete success
     CHECK(h.essence(581).writeErrors == 2);
 }
 
+TEST_CASE("pipeline: a sender switched off while the signal stopped in the middle of a frame takes its flow off the disk")
+{
+    nlohmann::json groups = nlohmann::json::array();
+    groups.push_back({{"uid", testutil::uid(590)},
+                      {"label", "CUT"},
+                      {"direction", "ingest"},
+                      {"domain", "main"},
+                      {"video", {videoJson(591, "CUT V", "233.252.0.10", "50/1")}}});
+    std::atomic<ScriptedVideoRx*> session{nullptr};
+    Harness h(groups, [&](std::unique_ptr<media::MediaBackend> inner) { return std::make_unique<ScriptedVideoRxBackend>(std::move(inner), session); });
+    h.groups->setRtpReceiver(uuidOf(591), Harness::rtp("233.252.0.10"));
+    h.groups->setMxlSender(uuidOf(591), {true});
+    REQUIRE(waitFor([&] { return h.essence(591).senderActive && session.load() != nullptr; }, 3s));
+    CHECK(h.essence(591).senderEnabled);
+    auto& rx = *session.load();
+    util::Rational const rate{50, 1};
+    auto const flowId = h.essence(591).flowId;
+    auto const onDisk = [&] { return mxlbridge::flowDirExists(h.main.path, flowId); };
+    REQUIRE(onDisk());
+    auto const k = timing::timestampToIndex(rate, media::hostTaiNs());
+    rx.handOver(rate, k, true);
+    REQUIRE(waitFor([&] { return h.essence(591).grainsWritten == 1; }, 1s));
+
+    std::uint8_t* buffer = nullptr;
+    auto const open = rx.begin(rate, k + 1, &buffer);
+    auto const start = std::chrono::steady_clock::now();
+    h.groups->setMxlSender(uuidOf(591), {false});
+    CHECK(std::chrono::steady_clock::now() - start < 1s);
+    CHECK_FALSE(onDisk());
+    CHECK_FALSE(h.essence(591).senderActive);
+    CHECK_FALSE(h.essence(591).senderEnabled);
+    // MTL still owns the buffer and may write into it.
+    std::memset(buffer, 0x55, 4096);
+
+    SUBCASE("on again before the frame comes back: the flow is back with the signal")
+    {
+        h.groups->setMxlSender(uuidOf(591), {true});
+        rx.finish(open, false);
+        REQUIRE(waitFor([&] { return h.essence(591).senderActive && onDisk(); }, 2s));
+        rx.handOver(rate, timing::timestampToIndex(rate, media::hostTaiNs()), true);
+        CHECK(waitFor([&] { return h.essence(591).grainsWritten == 2; }, 1s));
+        CHECK(h.essence(591).flowId == flowId);
+    }
+    SUBCASE("the frame comes back while the sender is off: still no flow")
+    {
+        rx.finish(open, true);
+        REQUIRE(waitFor([&] { return rx.idle(); }, 1s));
+        std::this_thread::sleep_for(100ms);
+        CHECK_FALSE(onDisk());
+        h.groups->setMxlSender(uuidOf(591), {true});
+        CHECK(onDisk());
+    }
+}
+
+TEST_CASE("pipeline: a session call that takes long is not a stuck thread (/livez)")
+{
+    nlohmann::json groups = nlohmann::json::array();
+    groups.push_back({{"uid", testutil::uid(530)},
+                      {"label", "SLOW TX"},
+                      {"direction", "egress"},
+                      {"domain", "main"},
+                      {"video", {videoJson(531, "SLOW TX V", "239.30.0.6")}},
+                      {"audio", {audioJson(532, "SLOW TX A", "239.30.0.7")}}});
+    groups.push_back({{"uid", testutil::uid(540)},
+                      {"label", "SLOW RX"},
+                      {"direction", "ingest"},
+                      {"domain", "main"},
+                      {"video", {videoJson(541, "SLOW RX V", "239.30.0.8")}}});
+    std::atomic<int> calls{0};
+    Harness h(groups, [&](std::unique_ptr<media::MediaBackend> inner) { return std::make_unique<SlowBackend>(std::move(inner), calls); });
+
+    // Every 20 ms until `n` slow calls are done: no thread may be without a beat for longer than half a call.
+    auto const neverStuck = [&](int n)
+    {
+        return waitFor(
+            [&]
+            {
+                auto const stuck = util::Heartbeat::stuck(SlowBackend::delay / 2);
+                CHECK_MESSAGE(stuck.empty(), (stuck.empty() ? std::string() : stuck.front()));
+                return calls >= n;
+            },
+            10s);
+    };
+    // The workers create the senders themselves; the control thread creates the receiver.
+    h.groups->setRtpSender(uuidOf(531), Harness::rtp("239.30.0.6"));
+    h.groups->setRtpSender(uuidOf(532), Harness::rtp("239.30.0.7"));
+    REQUIRE(neverStuck(2));
+    std::thread control([&] { h.groups->setRtpReceiver(uuidOf(541), Harness::rtp("239.30.0.8")); });
+    CHECK(neverStuck(3));
+    control.join();
+    // Another destination, then the end of the session.
+    h.groups->setRtpSender(uuidOf(531), Harness::rtp("239.30.0.9"));
+    CHECK(neverStuck(4));
+    h.groups->setRtpSender(uuidOf(531), {false, {}});
+    CHECK(neverStuck(5));
+}
+
 TEST_CASE("pipeline: a video sender that cannot be created is error/egress_sender_failed, not running, and is retried")
 {
     nlohmann::json groups = nlohmann::json::array();
@@ -1195,6 +1370,9 @@ TEST_CASE("pipeline: egress audio sends one block per packet time ahead of its t
     CHECK(delta(603, &group::EssenceSnapshot::grainsRead) > 1800);
     CHECK(delta(603, &group::EssenceSnapshot::readTimeouts) < 40);
     CHECK(delta(604, &group::EssenceSnapshot::readTimeouts) > 1800);
+    // Every block that was given up is 48 samples per channel that a listener misses.
+    CHECK(delta(604, &group::EssenceSnapshot::missingSamples) >= 48 * 1800);
+    CHECK(delta(602, &group::EssenceSnapshot::missingSamples) < 48 * 40);
     CHECK(delta(602, &group::EssenceSnapshot::txDropped) == 0);
     for (auto const* s : {&prompt, &chunked, &late})
     {

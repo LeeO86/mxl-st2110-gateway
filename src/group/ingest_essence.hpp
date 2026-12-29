@@ -84,9 +84,14 @@ namespace mxlgw::group
         void noteFieldBit(bool secondField);
         void processAudio(media::AudioBlock const& block);
         void processAnc(media::AncReceived const& anc);
+        /// Creates the flow and its writer (a large flow takes many frames) without _mutex; nullptr with `error` set on failure.
+        std::unique_ptr<Writer> createWriter(std::string& error) const;
+        void installWriterLocked(std::unique_ptr<Writer> writer);
         void openWriterLocked();
-        void releaseWriterLocked();
+        /// Closes the gate and moves the writer to _retired; finishRetiredLocked() releases it.
         void retireWriterLocked();
+        /// Control thread: stops the writing and takes the flow off the disk, outside _mutex.
+        void releaseWriter(std::unique_lock<std::mutex>& lock);
         void finishRetiredLocked(bool force);
         void publishLocked();
         void noteOrigin(std::int64_t originTai);
@@ -125,6 +130,7 @@ namespace mxlgw::group
         std::unique_ptr<Writer> _writer;
         std::unique_ptr<Writer> _retired;
         std::uint64_t _retiredUntilTag = 0;
+        bool _controlReleases = false; // the control thread waits in releaseWriter(): the worker leaves _retired to it
         std::string _writerError;
         std::int64_t _lastFrameSteadyNs = 0;
         bool _framesSeen = false; // since the RX session was created
@@ -137,6 +143,7 @@ namespace mxlgw::group
         media::SessionStats _rxStats;
         bool _rxActive = false;
         bool _writerActive = false;
+        bool _senderOn = false;
 
         // Real-time handoff (MTL lcore <-> worker), video only.
         std::unique_ptr<Slot[]> _slots;

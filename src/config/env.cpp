@@ -317,9 +317,9 @@ namespace mxlgw::config
             for (auto const& c : candidates)
             {
                 auto const raw = env(c.variable);
-                if (!raw)
+                if (!raw || util::trim(*raw).empty())
                 {
-                    continue;
+                    continue; // an empty value is "not set"
                 }
                 std::string error;
                 auto const value = parseValue(c.kind, *raw, error);
@@ -378,7 +378,12 @@ namespace mxlgw::config
         }
 
         // MXL_OUTPUT_DOMAIN_* configure the first configured domain, created as "main" when the file has none.
-        bool const outputDomainFromEnv = env("MXL_OUTPUT_DOMAIN_DIR") || env("MXL_OUTPUT_DOMAIN_ID") || env("MXL_OUTPUT_DOMAIN_HISTORY_DURATION_NS");
+        auto const isSet = [&](char const* variable)
+        {
+            auto const raw = env(variable);
+            return raw && !util::trim(*raw).empty();
+        };
+        bool const outputDomainFromEnv = isSet("MXL_OUTPUT_DOMAIN_DIR") || isSet("MXL_OUTPUT_DOMAIN_ID") || isSet("MXL_OUTPUT_DOMAIN_HISTORY_DURATION_NS");
         if (outputDomainFromEnv)
         {
             auto& mxl = overlay.effective["mxl"];
@@ -427,21 +432,25 @@ namespace mxlgw::config
                 }
                 auto const prefix = "MXLGW_MXL_DOMAIN_" + util::toUpperSnake(d["name"].get<std::string>()) + "_";
                 auto const base = "/mxl/domains/" + std::to_string(i) + "/";
-                auto withOutput = [&](char const* outputVariable, std::string const& own, Kind kind)
+                auto withOutput = [&](std::vector<std::string> const& outputVariables, std::string const& own, Kind kind)
                 {
                     std::vector<Candidate> c;
-                    if (i == 0)
+                    for (auto const& variable : outputVariables)
                     {
-                        c.push_back({outputVariable, kind});
+                        if (i == 0)
+                        {
+                            c.push_back({variable, kind});
+                        }
                     }
                     c.push_back({own, kind});
                     return c;
                 };
-                apply(base + "path", withOutput("MXL_OUTPUT_DOMAIN_DIR", prefix + "PATH", Kind::String));
-                apply(base + "id", withOutput("MXL_OUTPUT_DOMAIN_ID", prefix + "ID", Kind::NullableString));
+                apply(base + "path", withOutput({"MXL_OUTPUT_DOMAIN_DIR"}, prefix + "PATH", Kind::String));
+                apply(base + "id", withOutput({"MXL_OUTPUT_DOMAIN_ID"}, prefix + "ID", Kind::NullableString));
                 apply(base + "label", {{prefix + "LABEL", Kind::NullableString}});
                 apply(base + "description", {{prefix + "DESCRIPTION", Kind::NullableString}});
-                apply(base + "history_duration_ns", withOutput("MXL_OUTPUT_DOMAIN_HISTORY_DURATION_NS", prefix + "HISTORY_DURATION_NS", Kind::NullableInteger));
+                apply(base + "history_duration_ns",
+                      withOutput({"MXL_OUTPUT_DOMAIN_HISTORY_DURATION_NS", "MXL_HISTORY_DURATION_NS"}, prefix + "HISTORY_DURATION_NS", Kind::NullableInteger));
                 apply(base + "gc_on_start", {{prefix + "GC_ON_START", Kind::Boolean}});
             }
         }
@@ -491,7 +500,7 @@ namespace mxlgw::config
         }
         docs.push_back({"MXL_OUTPUT_DOMAIN_DIR", {}, "/mxl/domains/0/path", "string"});
         docs.push_back({"MXL_OUTPUT_DOMAIN_ID", {}, "/mxl/domains/0/id", "string"});
-        docs.push_back({"MXL_OUTPUT_DOMAIN_HISTORY_DURATION_NS", {}, "/mxl/domains/0/history_duration_ns", "integer"});
+        docs.push_back({"MXL_OUTPUT_DOMAIN_HISTORY_DURATION_NS", {"MXL_HISTORY_DURATION_NS"}, "/mxl/domains/0/history_duration_ns", "integer"});
         docs.push_back({"MXLGW_MXL_DOMAIN_<NAME>_{PATH,ID,LABEL,DESCRIPTION,HISTORY_DURATION_NS,GC_ON_START}", {}, "/mxl/domains/<i>/...", "per field"});
         docs.push_back({"MXLGW_CONFIG", {}, "(bootstrap) configuration file path", "string"});
         docs.push_back({"MXLGW_LOG_FORMAT", {}, "(bootstrap) json | text", "string"});

@@ -44,6 +44,14 @@ describe("App shell", () => {
     expect(w.text()).not.toMatch(/undefined|NaN|\[object Object\]/);
   });
 
+  it("shows an MXL Sender that a controller switched off", async () => {
+    const [ingest, ...others] = statusFixture.groups;
+    const [video, ...rest] = ingest.essences;
+    stubStatus({ groups: [{ ...ingest, essences: [{ ...video, sender_enabled: false }, ...rest.map((e) => ({ ...e, sender_enabled: true }))] }, ...others] });
+    const w = await mountApp();
+    expect(w.findAll(".pill").filter((p) => p.text() === "off by NMOS")).toHaveLength(1);
+  });
+
   it("shows the changed-on-disk banner instead of restart-required", async () => {
     stubStatus({ config_changed_on_disk: true, restart_required: true, restart_reasons: ["ptp"] });
     const w = await mountApp();

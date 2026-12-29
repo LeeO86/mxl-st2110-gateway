@@ -88,6 +88,15 @@ namespace mxlgw::mxlbridge
                 throw BootstrapError("mxl_domain_is_mirror", "configured MXL domain " + domain.path + " carries the x-mxl-fabrics-agent marker",
                                      {{"domain", domain.name}, {"path", domain.path}, {"reason", "marker"}});
             }
+            // The directory belongs to another domain: two functions with one directory would destroy each other's flows.
+            if (domain.id && *domain.id != existing->id && !options.idFromSeed)
+            {
+                throw BootstrapError(
+                    "domain_id_mismatch",
+                    "MXL domain " + domain.path + " has the id " + existing->id.toString() + " in " + defPath + ", but the configured id is " +
+                        domain.id->toString() + "; use another directory or set the id of this one",
+                    {{"domain", domain.name}, {"path", domain.path}, {"config_id", domain.id->toString()}, {"domain_def_id", existing->id.toString()}});
+            }
         }
 
         // 3. Directory.
@@ -106,16 +115,17 @@ namespace mxlgw::mxlbridge
             result.description = existing->description;
             if (domain.id && *domain.id != existing->id)
             {
-                // G2: an error, but domain_def.json is never overwritten; its id stays the domain's identity.
+                // The id derived from node.seed is a default, nobody asked for it: domain_def.json is never overwritten,
+                // its id stays the domain's identity (G2).
                 log::error("domain_id_mismatch", {{"domain", domain.name},
                                                   {"path", domain.path},
                                                   {"config_id", domain.id->toString()},
                                                   {"domain_def_id", existing->id.toString()},
-                                                  {"from_environment_or_seed", options.idNotPersisted},
+                                                  {"from_seed", true},
                                                   {"details", "domain_def.json is kept; the gateway uses its id"}});
                 result.warnings.emplace_back("domain_id_mismatch");
             }
-            if (!options.idNotPersisted && (!domain.id || *domain.id != existing->id))
+            if (!options.idNotPersisted && !domain.id)
             {
                 result.writeBackId = existing->id;
             }

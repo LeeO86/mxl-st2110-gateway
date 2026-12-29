@@ -1191,7 +1191,6 @@ namespace mxlgw::config
 
         // groups
         bool anyRedundant = false;
-        std::set<std::string> groupLabels;
         std::set<util::Uuid> uids;
         std::set<std::pair<std::string, int>> egressDestinations;
         for (std::size_t gi = 0; gi < c.groups.size(); ++gi)
@@ -1199,10 +1198,6 @@ namespace mxlgw::config
             auto const& g = c.groups[gi];
             auto const gptr = "/groups/" + std::to_string(gi);
             anyRedundant = anyRedundant || g.redundancy;
-            if (!groupLabels.insert(g.label).second)
-            {
-                add(errors, gptr + "/label", "duplicate group label '" + g.label + "'");
-            }
             if (!uids.insert(g.uid).second)
             {
                 add(errors, gptr + "/uid", "duplicate uid");
@@ -1428,6 +1423,35 @@ namespace mxlgw::config
         }
         result.errors = validateSemantics(*result.config);
         return result;
+    }
+
+    std::vector<std::string> duplicateLabels(Config const& config)
+    {
+        std::set<std::string> groups;
+        std::set<std::pair<Direction, std::string>> essences;
+        std::set<std::string> twice;
+        for (auto const& g : config.groups)
+        {
+            auto const note = [&](std::string const& label, bool isNew)
+            {
+                if (!isNew && !label.empty())
+                {
+                    twice.insert(label);
+                }
+            };
+            note(g.label, groups.insert(g.label).second);
+            auto const each = [&](auto const& list)
+            {
+                for (auto const& e : list)
+                {
+                    note(e.label, essences.insert({g.direction, e.label}).second);
+                }
+            };
+            each(g.video);
+            each(g.audio);
+            each(g.anc);
+        }
+        return {twice.begin(), twice.end()};
     }
 
     std::string formatErrors(ValidationErrors const& errors)

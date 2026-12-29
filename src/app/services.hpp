@@ -41,6 +41,8 @@ namespace mxlgw::app
         virtual nlohmann::json nmos() = 0;
         virtual std::vector<ops::CheckResult> preflight() = 0;
         virtual ops::Readiness readiness() = 0;
+        /// Media threads that must run and have not moved for a while (/livez, §10).
+        virtual std::vector<std::string> stuckThreads() { return {}; }
         virtual std::string metrics() = 0;
         virtual std::string_view adminHtml() const = 0;
         /// Graceful exit with code 0 so the orchestrator restarts the container (§9.2).
