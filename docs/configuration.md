@@ -9,7 +9,7 @@ an invalid file stops the gateway with exit code 78 and every error printed as J
 **Precedence: environment variable > file > default** for every scalar setting of `node`, `nic`, `ptp` and `mxl`
 (§9.1). Values are parsed by type (integers, `true`/`false`, comma lists, JSON objects, `null`); an invalid value is
 a configuration error naming the variable. A setting has one canonical variable (the platform's standard name where
-one exists) and may have aliases; setting two of them to different values is a configuration error. Unknown
+one exists) and may have aliases; setting two of them to different values is a configuration error; an empty value counts as not set. Unknown
 variables are ignored. Settings taken from the environment are read-only in the admin UI, rejected by `/api` and
 never written into the file. Groups and essences live in the file only. `MXLGW_LOG_FORMAT=text` switches the log
 output from JSON lines to text.
@@ -120,7 +120,7 @@ MXL root, configured domains and default read offsets (§8).
 | `mxl.domains[].id` | UUID or null | `null` | `MXL_OUTPUT_DOMAIN_ID` (first domain)<br>alias `MXLGW_MXL_DOMAIN_<NAME>_ID` | Domain id; null = taken from domain_def.json or generated, then written back (§8.3). |
 | `mxl.domains[].label` | string or null | `null` | `MXLGW_MXL_DOMAIN_<NAME>_LABEL` | Label written into a new domain_def.json. |
 | `mxl.domains[].description` | string or null | `null` | `MXLGW_MXL_DOMAIN_<NAME>_DESCRIPTION` | Description written into a new domain_def.json. |
-| `mxl.domains[].history_duration_ns` | integer or null (≥ 1000000, ≤ 60000000000) | `null` | `MXL_OUTPUT_DOMAIN_HISTORY_DURATION_NS` (first domain)<br>alias `MXLGW_MXL_DOMAIN_<NAME>_HISTORY_DURATION_NS` | Ring history written into options.json if the file is missing; null = MXL default. |
+| `mxl.domains[].history_duration_ns` | integer or null (≥ 1000000, ≤ 60000000000) | `null` | `MXL_OUTPUT_DOMAIN_HISTORY_DURATION_NS` (first domain)<br>alias `MXL_HISTORY_DURATION_NS` (first domain), `MXLGW_MXL_DOMAIN_<NAME>_HISTORY_DURATION_NS` | Ring history written into options.json if the file is missing; null = MXL default. |
 | `mxl.domains[].gc_on_start` | boolean | `false` | `MXLGW_MXL_DOMAIN_<NAME>_GC_ON_START` | Garbage-collect every stale flow of the domain at start (default: only the gateway's own). |
 | `mxl.cleanup_on_exit` | boolean | `false` | `MXL_CLEANUP_ON_EXIT`<br>alias `MXLGW_MXL_CLEANUP_ON_EXIT` | On SIGTERM/SIGINT remove the directories of the configured domains after the MXL writers are released (only if their domain_def.json carries the gateway's id and no other process writes a flow there). |
 

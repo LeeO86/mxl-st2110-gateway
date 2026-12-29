@@ -214,6 +214,51 @@ TEST_CASE("invalid environment values are configuration errors")
     CHECK(overlay.errors[0].message.find("MXLGW_NODE_HTTP_PORT") != std::string::npos);
 }
 
+TEST_CASE("yes/no settings take true/false, 1/0, yes/no, on/off in any case and nothing else")
+{
+    for (auto const& [text, value] : std::map<std::string, bool>{
+             {"true", true}, {"FALSE", false}, {"1", true}, {"0", false}, {"Yes", true}, {"no", false}, {"ON", true}, {"Off", false}, {" true ", true}})
+    {
+        auto const overlay = config::applyEnvironment(testutil::sampleConfig(), testutil::envFrom({{"MXL_CLEANUP_ON_EXIT", text}}));
+        REQUIRE(overlay.errors.empty());
+        CHECK(overlay.effective["mxl"]["cleanup_on_exit"] == value);
+    }
+    for (auto const* text : {"2", "ja", "enabled", "t", "null"})
+    {
+        auto const overlay = config::applyEnvironment(testutil::sampleConfig(), testutil::envFrom({{"MXL_CLEANUP_ON_EXIT", text}}));
+        REQUIRE(overlay.errors.size() == 1);
+        CHECK(overlay.errors[0].message.find("MXL_CLEANUP_ON_EXIT") != std::string::npos);
+    }
+    auto const level = config::applyEnvironment(testutil::sampleConfig(), testutil::envFrom({{"MXLGW_LOG_LEVEL", "loud"}}));
+    CHECK_FALSE(config::parseAndValidate(level.effective).ok());
+}
+
+TEST_CASE("an empty environment variable is not set")
+{
+    auto file = testutil::sampleConfig();
+    file["node"]["label"] = "FROM FILE";
+    auto const overlay = config::applyEnvironment(file, testutil::envFrom({{"NMOS_LABEL", ""},
+                                                                           {"MXL_CLEANUP_ON_EXIT", ""},
+                                                                           {"NMOS_PORT", " "},
+                                                                           {"MXL_OUTPUT_DOMAIN_HISTORY_DURATION_NS", ""},
+                                                                           {"MXL_HISTORY_DURATION_NS", ""}}));
+    CHECK(overlay.errors.empty());
+    CHECK(overlay.bindings.empty());
+    CHECK(overlay.effective == file);
+}
+
+TEST_CASE("MXL_HISTORY_DURATION_NS is a second name of MXL_OUTPUT_DOMAIN_HISTORY_DURATION_NS")
+{
+    auto const with = [](std::map<std::string, std::string> env)
+    { return config::applyEnvironment(testutil::sampleConfig(), testutil::envFrom(std::move(env))); };
+    CHECK(with({{"MXL_HISTORY_DURATION_NS", "400000000"}}).effective["mxl"]["domains"][0]["history_duration_ns"] == 400'000'000);
+    CHECK(with({{"MXL_HISTORY_DURATION_NS", "400000000"}, {"MXL_OUTPUT_DOMAIN_HISTORY_DURATION_NS", "400000000"}}).errors.empty());
+    CHECK(with({{"MXL_HISTORY_DURATION_NS", "400000000"}, {"MXL_OUTPUT_DOMAIN_HISTORY_DURATION_NS", ""}}).errors.empty());
+    CHECK(with({{"MXL_HISTORY_DURATION_NS", "400000000"}, {"MXL_OUTPUT_DOMAIN_HISTORY_DURATION_NS", "200000000"}}).errors.size() == 1);
+    // It is also set for programs without an output domain: alone it does not create one.
+    CHECK(config::applyEnvironment(json::object(), testutil::envFrom({{"MXL_HISTORY_DURATION_NS", "400000000"}})).effective == json::object());
+}
+
 TEST_CASE("hugepage socket accepts auto or an integer")
 {
     auto overlay = config::applyEnvironment(testutil::sampleConfig(), testutil::envFrom({{"MXLGW_NIC_HUGEPAGE_SOCKET", "1"}}));
@@ -319,7 +364,6 @@ TEST_CASE("NMOS API versions of the ST 2110 node: default, file, environment, in
         CHECK_FALSE(bad.ok());
         CHECK_MESSAGE(hasError(bad, pointer), variable << "=" << value << ": " << config::formatErrors(bad.errors));
     };
-    rejected("MXLGW_NODE_IS04_VERSIONS", "", "/node/is04_versions");
     rejected("MXLGW_NODE_IS05_VERSIONS", " , ", "/node/is05_versions");
     rejected("MXLGW_NODE_IS04_VERSIONS", "v1.4", "/node/is04_versions/0");
     rejected("MXLGW_NODE_IS05_VERSIONS", "v1.1,v1.3", "/node/is05_versions/1"); // IS-05 has no v1.3
