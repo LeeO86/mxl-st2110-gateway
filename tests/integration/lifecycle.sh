@@ -36,6 +36,9 @@ assert l.get("org.opencontainers.image.licenses") == "MIT", "licenses"
 assert "org.opencontainers.image.revision" in l, "revision"
 PY
 pass "image runs as 1000:1000 with the OCI and io.dmf.mxl.revision labels"
+docker run --rm --network none --entrypoint sh "$IMAGE" -c 'cd /usr/share/doc/mxl-st2110-gateway && test -s ubuntu-packages.txt &&
+    texts=$(sed -n "s/.*| .\(licenses\/[^ ]*txt\). |$/\1/p" THIRD_PARTY_LICENSES.md) && test -n "$texts" && ls -l $texts' >/dev/null || fail "licence list or a licence text is missing"
+pass "licence list and texts are in the image"
 
 # ---- mock registry
 python3 "$(dirname "$0")/mock_registry.py" --port "$REG_PORT" &

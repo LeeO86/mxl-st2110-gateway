@@ -18,7 +18,7 @@ WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-fund --no-audit
 COPY web/ ./
-RUN npm test && npm run build
+RUN npm test && npm run build && cp node_modules/vue/LICENSE /web/vue-LICENSE
 
 # ---------------------------------------------------------------------------
 # Dependencies. Changes only when a pin or patches/mtl changes.
@@ -65,6 +65,7 @@ RUN git clone --filter=blob:none --branch "${MXL_REF}" https://github.com/dmf-mx
     && cmake --build /tmp/mxl/build -j"$(nproc)" \
     && cmake --install /tmp/mxl/build \
     && mkdir -p /opt/mxl-vcpkg && cp -a /tmp/mxl/build/vcpkg_installed/x64-linux/. /opt/mxl-vcpkg/ \
+    && mkdir -p /opt/licenses/mxl && cp /tmp/mxl/LICENSE.txt /opt/licenses/mxl/ \
     && rm -rf /tmp/mxl /root/.cache/vcpkg
 
 # Sony nmos-cpp (Apache-2.0), built once and installed as a CMake package. Built as
@@ -82,6 +83,7 @@ RUN git -c init.defaultBranch=main init /tmp/nmos-cpp \
     && cmake --install /tmp/nmos-cpp/build \
     && mkdir -p /opt/nmos-cpp/include/third_party \
     && cp -a /tmp/nmos-cpp/Development/third_party/jwt-cpp /tmp/nmos-cpp/Development/third_party/nlohmann /opt/nmos-cpp/include/third_party/ \
+    && mkdir -p /opt/licenses/nmos-cpp && cp /tmp/nmos-cpp/LICENSE /opt/licenses/nmos-cpp/ \
     && rm -rf /tmp/nmos-cpp
 
 # MTL source (needed for the DPDK patches as well).
@@ -101,6 +103,7 @@ RUN curl -fsSL -o /tmp/dpdk.zip "https://github.com/DPDK/dpdk/archive/refs/tags/
     && ninja -C build \
     && ninja -C build install \
     && ldconfig \
+    && cp -r license /opt/licenses/dpdk \
     && rm -rf "/tmp/dpdk-${DPDK_VER}"
 
 # E810 DDP package from the pinned ice driver tarball (§14.1).
@@ -132,7 +135,9 @@ FROM deps AS build
 ARG MTL_REF
 ARG DPDK_VER
 ARG MXL_REF
+ARG MXL_REVISION
 ARG NMOS_CPP_REF
+ARG ICE_VER
 ARG MXLGW_VERSION=""
 COPY . /src
 COPY --from=webui /web/dist /src/web/dist
@@ -148,6 +153,9 @@ RUN cmake -S /src -B /src/build -G Ninja \
 # MXL video flows do not fit the 64 MiB /dev/shm of a build container: give the tests a real tmpfs.
 RUN --mount=type=tmpfs,target=/mnt/mxl-test,size=2048m \
     cd /src/build && MXLGW_TEST_TMPFS=/mnt/mxl-test LD_LIBRARY_PATH=/opt/mxl/lib ctest --output-on-failure
+COPY --from=webui /web/vue-LICENSE /opt/licenses/vue/LICENSE
+RUN MTL_REF="${MTL_REF}" DPDK_VER="${DPDK_VER}" MXL_REVISION="${MXL_REVISION}" NMOS_CPP_REF="${NMOS_CPP_REF}" ICE_VER="${ICE_VER}" \
+    /src/docker/third-party.sh /third-party
 
 # ---------------------------------------------------------------------------
 # libFuzzer run for CI (`docker build --target fuzz`, §18); not part of the runtime image.
@@ -189,6 +197,7 @@ COPY --from=deps /opt/ddp/ice.pkg /lib/firmware/intel/ice/ddp/ice.pkg
 COPY --from=deps /opt/ddp/LICENSE /usr/share/doc/intel-ice-ddp/LICENSE
 COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/mxl-st2110-gateway/
 
+COPY --from=build /third-party/ /usr/share/doc/mxl-st2110-gateway/
 COPY --from=build /src/build/mxl-st2110-gateway /usr/local/bin/mxl-st2110-gateway
 COPY --from=build /src/build/tools/mxl-pattern-writer /src/build/tools/mxl-verify /usr/local/bin/
 COPY schema/gateway-config.schema.json /usr/share/mxl-st2110-gateway/gateway-config.schema.json
@@ -200,7 +209,8 @@ RUN echo /usr/local/lib/x86_64-linux-gnu > /etc/ld.so.conf.d/dpdk.conf \
     && ldconfig && chmod +x /usr/local/bin/entrypoint.sh \
     && missing=$(for f in /usr/local/bin/* /usr/local/lib/x86_64-linux-gnu/dpdk/pmds-*/*.so; do \
                    ldd "$f" 2>/dev/null | grep "not found" | sed "s|^|$f: |"; done) \
-    && if [ -n "$missing" ]; then echo "$missing"; exit 1; fi
+    && if [ -n "$missing" ]; then echo "$missing"; exit 1; fi \
+    && dpkg-query -W > /usr/share/doc/mxl-st2110-gateway/ubuntu-packages.txt
 
 # uid/gid 1000 (the base image's `ubuntu` user), the platform's media-function user. DPDK deployments run the
 # container as root because VFIO group device nodes are root-owned (README "Users and permissions").
