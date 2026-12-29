@@ -359,10 +359,10 @@ namespace mxlgw::ops
             }
             else
             {
-                push(out, "tai-offset", tai != 0 ? CheckLevel::Ok : CheckLevel::Warn,
-                     tai != 0 ? "kernel TAI offset " + std::to_string(tai) + " s"
-                              : std::string("kernel TAI offset is 0: CLOCK_TAI equals UTC; MXL grain indices will be off by the leap seconds and replicated "
-                                            "flows misaligned between hosts (§5.1)"));
+                push(out, "tai-offset", tai == taiUtcOffset ? CheckLevel::Ok : CheckLevel::Warn,
+                     tai == taiUtcOffset ? "kernel TAI offset " + std::to_string(tai) + " s"
+                                         : "kernel TAI offset is " + std::to_string(tai) + " s instead of " + std::to_string(taiUtcOffset) +
+                                               " s: CLOCK_TAI is wrong; MXL grain indices will be off and replicated flows misaligned between hosts (§5.1)");
             }
         }
 

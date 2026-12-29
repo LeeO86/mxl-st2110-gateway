@@ -148,18 +148,22 @@ namespace mxlgw::ops
                 }
                 out.histogram("mxl_st2110_gateway_ingest_worker_loop_seconds", "Ingest worker busy time per iteration (outside its wait for the next frame)", l,
                               bounds, e.workerLoop, static_cast<double>(e.workerLoopNs) / 1e9);
-                if (e.haveAudioAge)
+                if (e.haveCommitAge && e.type != config::EssenceType::Anc)
                 {
+                    bool const audio = e.type == config::EssenceType::Audio;
+                    auto const& boundsNs = audio ? group::audioAgeBoundsNs : group::videoAgeBoundsNs;
                     std::array<double, group::audioAgeBoundsNs.size()> ageBounds{};
                     for (std::size_t i = 0; i < ageBounds.size(); ++i)
                     {
-                        ageBounds[i] = static_cast<double>(group::audioAgeBoundsNs[i]) / 1e9;
+                        ageBounds[i] = static_cast<double>(boundsNs[i]) / 1e9;
                     }
-                    out.histogram("mxl_st2110_gateway_ingest_audio_commit_age_seconds",
-                                  "Audio ingest: TAI at each MXL commit minus the TAI of the end of the block (how late readers can see it)", l, ageBounds,
-                                  e.audioAge, static_cast<double>(e.audioAgeNs) / 1e9);
-                    out.gauge("mxl_st2110_gateway_ingest_audio_commit_age_max_seconds", "Largest audio commit age of the last 10 to 20 s", l,
-                              static_cast<double>(e.audioAgeMaxNs) / 1e9);
+                    out.histogram(audio ? "mxl_st2110_gateway_ingest_audio_commit_age_seconds" : "mxl_st2110_gateway_ingest_video_commit_age_seconds",
+                                  audio ? "Audio ingest: TAI at each MXL commit minus the TAI of the end of the block (how late readers can see it)"
+                                        : "Video ingest: TAI at each MXL commit minus the origin time of the frame (how old the picture is for readers)",
+                                  l, ageBounds, e.commitAge, static_cast<double>(e.commitAgeNs) / 1e9);
+                    out.gauge(audio ? "mxl_st2110_gateway_ingest_audio_commit_age_max_seconds" : "mxl_st2110_gateway_ingest_video_commit_age_max_seconds",
+                              audio ? "Largest audio commit age of the last 10 to 20 s" : "Largest video commit age of the last 10 to 20 s", l,
+                              static_cast<double>(e.commitAgeMaxNs) / 1e9);
                 }
                 return;
             }
@@ -190,6 +194,12 @@ namespace mxlgw::ops
                 out.gauge("mxl_st2110_gateway_mxl_reader_info", "Resolved MXL domain of an enabled MXL Receiver", info, 1);
             }
             out.counter("mxl_st2110_gateway_tx_frames_total", "Frames sent", l, d(e.tx.framesComplete));
+            for (std::size_t leg = 0; leg < 2; ++leg)
+            {
+                out.counter("mxl_st2110_gateway_tx_leg_packets_total", "Packets sent per ST 2022-7 leg", with(l, "leg", portLabel(leg)),
+                            d(e.tx.legs[leg].packets));
+                out.counter("mxl_st2110_gateway_tx_leg_bytes_total", "Bytes sent per ST 2022-7 leg", with(l, "leg", portLabel(leg)), d(e.tx.legs[leg].bytes));
+            }
             out.counter("mxl_st2110_gateway_tx_late_frames_total", "Frames that missed their transmit time", l, d(e.tx.framesLate + e.txDropped));
             if (e.leadNs)
             {
@@ -205,6 +215,12 @@ namespace mxlgw::ops
                   {{"version", version::gateway}, {"mtl", version::mtl}, {"dpdk", version::dpdk}, {"mxl", version::mxl}, {"nmos_cpp", version::nmosCpp}}, 1);
         out.gauge("mxl_st2110_gateway_ready", "1 when /readyz reports ready", {}, in.ready ? 1 : 0);
         out.gauge("mxl_st2110_gateway_restart_required", "1 when persisted changes need a restart", {}, in.restartRequired ? 1 : 0);
+        out.gauge("mxl_st2110_gateway_timing_trusted", "1 when the kernel's TAI offset is right (CLOCK_TAI is TAI), else 0", {}, in.timingTrusted ? 1 : 0);
+        if (in.realtimeActive)
+        {
+            out.gauge("mxl_st2110_gateway_realtime_active", "1 when every media thread has its real-time priority, 0 when the system refused it", {},
+                      *in.realtimeActive ? 1 : 0);
+        }
         if (in.backend)
         {
             if (!in.backend->mtlSimdLevel.empty())

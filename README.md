@@ -295,7 +295,7 @@ On `SIGTERM` (`docker stop`, pod deletion) the gateway, within `SHUTDOWN_TIMEOUT
 
 The image runs as **uid/gid 1000** (`USER 1000:1000`), the platform's media-function user; `/config` belongs to it. Setup mode and the test backends need nothing else.
 
-With the **dpdk** backend the container runs as **root with group 1000** (`user: "0:1000"`, Kubernetes `runAsUser: 0`, `runAsGroup: 1000`, `supplementalGroups: [1000]`): DPDK opens the VFIO group device nodes (`/dev/vfio/<group>`), which are root-owned on most hosts, maps hugepages from the host's hugetlbfs and pins DMA memory (`IPC_LOCK`). The gateway sets `umask 002`, so the domains, flows and files it creates are group 1000 and group-writable for the other media functions. Running DPDK as uid 1000 needs the VFIO device nodes owned by that user (containerd `device_ownership_from_security_context = true`, or a udev rule such as `SUBSYSTEM=="vfio", GROUP="1000", MODE="0660"`), a writable hugetlbfs and an unlimited memlock limit; this is not tested on hardware yet (`docs/decisions.md`, O-10).
+With the **dpdk** backend the container runs as **root with group 1000** (`user: "0:1000"`, Kubernetes `runAsUser: 0`, `runAsGroup: 1000`, `supplementalGroups: [1000]`): DPDK opens the VFIO group device nodes (`/dev/vfio/<group>`), which are root-owned on most hosts, maps hugepages from the host's hugetlbfs and pins DMA memory (`IPC_LOCK`). The gateway sets `umask 002`, so the domains, flows and files it creates are group 1000 and group-writable for the other media functions. Running DPDK as uid 1000 needs the VFIO device nodes owned by that user (containerd `device_ownership_from_security_context = true`, or a udev rule such as `SUBSYSTEM=="vfio", GROUP="1000", MODE="0660"`), a writable hugetlbfs and an unlimited memlock limit; this is not tested on hardware yet (`docs/decisions.md`, O-10; the test: `docs/acceptance.md`, "E810 without root").
 
 ## PTP modes
 
@@ -402,7 +402,7 @@ Logs are JSON lines on stdout (`ts`, `level`, `event`, fields; `MXLGW_LOG_FORMAT
 
 <a id="preflight-cap-ipc-lock"></a>**cap-ipc-lock** — `CAP_IPC_LOCK` is missing (`cap_add: [IPC_LOCK]`); DPDK cannot lock DMA memory. Also set the memlock ulimit to unlimited in Docker.
 
-<a id="preflight-cap-sys-nice"></a>**cap-sys-nice** — `CAP_SYS_NICE` is missing (`cap_add: [SYS_NICE]`): no NUMA memory policy or real-time priorities.
+<a id="preflight-cap-sys-nice"></a>**cap-sys-nice** — `CAP_SYS_NICE` is missing (`cap_add: [SYS_NICE]`): no NUMA memory policy or real-time priorities. When the system refuses a priority, the media threads run with the normal one: `realtime_refused` in the log and `mxl_st2110_gateway_realtime_active` 0.
 
 <a id="preflight-cap-sys-time"></a>**cap-sys-time** — `ptp.mode = builtin_phc2sys` needs `CAP_SYS_TIME` (`cap_add: [SYS_TIME]`).
 
@@ -410,7 +410,7 @@ Logs are JSON lines on stdout (`ts`, `level`, `event`, fields; `MXLGW_LOG_FORMAT
 
 <a id="preflight-scan-path"></a>**scan-path** — information about domains found under `mxl.scan_path` (discovered, mirror, conflicts, skipped). A warning if the path does not exist (no discovery) or two domains share an id (both are excluded from resolution).
 
-<a id="preflight-tai-offset"></a>**tai-offset** — the kernel TAI offset (`adjtimex`). With `builtin` / `external` a value of 0 means `CLOCK_TAI` equals UTC: MXL grain indices are off by the leap seconds and replicated flows are misaligned between hosts — configure `ptp4l`/`phc2sys` or chrony with `leapsectz right/UTC`. With `builtin_phc2sys` the value is only reported: MTL sets it to the grandmaster's UTC offset once PTP runs.
+<a id="preflight-tai-offset"></a>**tai-offset** — the kernel TAI offset (`adjtimex`). With `builtin` / `external` a value other than 37 s (0 = never set, `CLOCK_TAI` equals UTC) puts MXL grain indices off and replicated flows out of line between hosts. The gateway starts anyway, with the error `timing_untrusted` in the log, a warning in `/readyz` and `mxl_st2110_gateway_timing_trusted` 0 — configure `ptp4l`/`phc2sys` or chrony with `leapsectz right/UTC`. With `builtin_phc2sys` the value is only reported: MTL sets it to the grandmaster's UTC offset once PTP runs.
 
 <a id="preflight-http-port"></a>**http-port** — `NMOS_PORT`, `NMOS_PORT + 1` (ST 2110 node) or `WEB_PORT` is already in use (warning; the listener then exits 75), or `NMOS_PORT` equals a default port of mxl-decklink / mxl-fabrics-agent (warning); see [Port usage](#port-usage-and-co-location).
 
@@ -435,6 +435,8 @@ Other frequent issues:
 - **`output_delay_ns` "must be a whole number of frames"** (exit 78 at start, a field error in the UI / `/api`): in an egress group with interlaced video or ANC, `output_delay_ns` must be an even number of fields (e.g. 40, 80, 120 ms at 1080i50); an odd number would put first fields on odd field slots downstream. The message names the two nearest valid values. Leave it unset for the default, which is rounded up to whole frames. This is new in 1.0.19 and breaking for this case only: 1.0.18 accepted an odd value.
 - **Receiver `idle` / `restore_rejected: SDP does not match …` after a restart** (1.0.19): the saved SDP of the RTP Receiver no longer fits the changed essence configuration; it comes up disabled as a live PATCH would be rejected (`restored_activation_disabled` in the log). Activate it again with a matching SDP.
 - **Essence `error` / `egress_sender_failed`**: the ST 2110 sender could not be created (MTL error in the log just before `egress_sender_failed`); the MXL side may still read. Retried with a growing delay.
+- **An MXL reader gets invalid grains (`MXL_GRAIN_FLAG_INVALID`, `validSlices` 0) from an ingest flow** while `mxl_st2110_gateway_rx_frames_total{result="incomplete"}` grows: packets were lost on both legs. MTL hands such a frame over after the next complete one; the gateway does not write it any more. Its grain holds old picture data and must not be shown; the frames before and after it are complete. Look for the loss in the network (`mxl_st2110_gateway_rx_leg_seq_lost_total`, `mxl_st2110_gateway_nic_rx_missed_total`).
+- **HTTP 507 from `/api`**: the disk of `/config` is full; the change was not saved.
 - **`/readyz` `clock_mismatch`**: MTL PTP time and host `CLOCK_TAI` differ by more than `ptp.max_offset_ns` — fix host time sync.
 - **`/readyz` `nmos_not_registered`** / **`st2110_nmos_not_registered`**: the MXL node / ST 2110 node has a registry configured but is not registered; check `NMOS_REGISTRY_ADDRESS`/`_PORT` (or `MXLGW_NODE_ST2110_REGISTRY_*`), the registry's reachability, or Avahi when DNS-SD is on. Without a configured registry registration is not required.
 - **Exit 75 `http_listen_failed`**: `NMOS_PORT`, `NMOS_PORT + 1` or `WEB_PORT` is taken (another gateway, mxl-decklink, …); see [Port usage](#port-usage-and-co-location).

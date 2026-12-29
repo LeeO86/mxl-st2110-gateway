@@ -46,6 +46,9 @@ namespace mxlgw::ops
     /// Kernel TAI offset from adjtimex() (seconds).
     int kernelTaiOffset();
 
+    /// TAI - UTC in seconds since 2017-01-01. A new leap second changes it (IERS Bulletin C).
+    inline constexpr int taiUtcOffset = 37;
+
     /// Effective capability bits of this process (/proc/self/status CapEff).
     unsigned long long effectiveCapabilities(std::string const& procRoot = "/proc");
 }

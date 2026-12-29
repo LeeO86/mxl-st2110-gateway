@@ -276,6 +276,16 @@ Consequence: maxerror reaches about 1 ms between writes (the kernel adds 500 µs
 - Decision: the control thread creates and releases writers, outside the lock of the media path. It waits at most 200 ms for a grain MTL still fills, then removes the flow directory itself; MXL releases the memory when the frame ends. `null` for the ids means "auto". The state of the senders of a disabled group is kept.
 - Consequence: the other senders lose nothing. Known limits: MXL creates and deletes flows under one lock per instance, so an egress receiver of the same domain that attaches at that moment waits for it (reading goes on). If the ST 2110 signal stopped in the middle of a frame, a sender that is switched on again gets its flow when the signal returns.
 
+### 2026-12-29 — Late partial frames are not delivered
+- Context: with ST 2022-7 and loss on both legs MTL hands an incomplete frame over behind its complete successor. An MTL patch could deliver the frames in time order, so that readers get the partial picture.
+- Decision: no. The gateway does not write such a frame; the reader sees an invalid grain (`validSlices` 0). Exactly one grain behind the last written one is this case, everything else behind it counts as a write error, also a second frame with the same timestamp.
+- Consequence: no media timing changed. One case still counts as a write error: an incomplete frame followed by a frame that was lost completely.
+
+### 2026-12-29 — Timing and real-time state are visible
+- Context: a wrong kernel TAI offset and refused real-time priorities were silent or only a preflight warning.
+- Decision: `timing_trusted` compares the kernel's offset with 37 s, a constant in `src/ops/preflight.hpp`; a new leap second needs a release. The gateway starts anyway.
+- Consequence: an alert on `mxl_st2110_gateway_timing_trusted == 0` is safe; with `builtin_phc2sys` it is 0 until MTL set the offset.
+
 ### 2026-12-29 — A label used twice is a warning
 - Context: a duplicate group or essence label refused the whole configuration (exit 78), although ids, not labels, identify everything.
 - Decision: warning `duplicate_label` in the log, `/readyz` and the UI.

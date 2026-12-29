@@ -249,7 +249,7 @@ IS-05 mxl_domain_id ──► domain resolution over configured + discovered dom
 - Ingest: per essence, one application worker thread (blocking `*_get_frame` with timeout). Egress: per **group**, a grain worker that owns the group's `mxlFlowSynchronizationGroup` (MXL sync groups reorder their reader list on every wait and are not thread-safe — `lib/internal/src/FlowSynchronizationGroup.cpp`; the group lives on a private `mxlInstance` of the domain, because MXL removes a released reader from every sync group of the reader's instance without locking them — `lib/internal/src/Instance.cpp`), reads the video and ANC essences and hands their frames to their MTL TX sessions, and an audio worker that owns the audio readers and senders and runs once per audio block without ever waiting for data (§5.7). MTL's session statistics calls spin on a lock that MTL's scheduler holds while it serves the session, so one stats thread (normal priority, no pinning of its own) reads them for every RX and TX session every 250 ms; the status API and metrics read its last values, and no media worker makes these calls. Callbacks executed on MTL lcores (`notify_frame_available`, `query_ext_frame` etc.) MUST NOT block, allocate, log synchronously or take contended locks — they only signal the worker. `mxlFlowWriterOpenGrain` is lock- and allocation-free and MAY be called from `query_ext_frame` (§6.1).
 - One control thread processes NMOS activations and admin changes through a single serialized queue (mxl-decklink `enqueue(readActivation(...))` pattern). Pipeline (re)configuration never runs on an HTTP handler thread.
 - Domain discovery (§8.5) runs on the control thread or a housekeeping thread, never on media worker threads or MTL lcores. Workers receive resolved domain paths; reader (re)creation and sync-group changes run on the thread that owns the egress group's `mxlFlowSynchronizationGroup` (§5.7, §5.8).
-- Real-time threads MAY use `SCHED_FIFO` when `CAP_SYS_NICE` is available; failure to raise priority is a warning, not an error. Priorities (1.1.3): audio ingest and the audio egress worker 30, video/ANC egress 20, video/ANC ingest 10. Audio runs microseconds per block but must not wait behind a video frame: `SCHED_FIFO` does not preempt at equal priority, and the app CPUs are shared.
+- Real-time threads MAY use `SCHED_FIFO` when `CAP_SYS_NICE` is available; failure to raise priority is a warning (`realtime_refused`, once) and `mxl_st2110_gateway_realtime_active` 0, not an error. Priorities (1.1.3): audio ingest and the audio egress worker 30, video/ANC egress 20, video/ANC ingest 10. Audio runs microseconds per block but must not wait behind a video frame: `SCHED_FIFO` does not preempt at equal priority, and the app CPUs are shared.
 
 ### 3.7 Latency Budget (targets, 1080p50)
 
@@ -403,7 +403,7 @@ Supported formats (v1): YCbCr 4:2:2 10-bit (`sampling=YCbCr-4:2:2`, `depth=10`),
 
 **Ingest:** `st20p_rx` with `transport_fmt = ST20_FMT_YUV_422_10BIT`, `output_fmt = ST_FRAME_FMT_V210`, `ST20P_RX_FLAG_EXT_FRAME` + `ST20P_RX_FLAG_RECEIVE_INCOMPLETE_FRAME`, external frame = the MXL grain buffer opened with `mxlFlowWriterOpenGrain` (CPU SIMD conversion writes directly into shared memory — one pass, no extra copy). Line stride MUST equal MXL v210 stride `((width+47)/48)*128`. VERIFIED (MTL `v26.09` `st20_pipeline_rx.c`): in conversion mode `query_ext_frame` is called on the MTL lcore when a frame is complete, with the RTP timestamp and receive timestamp in the frame meta, and the ext frame becomes the **conversion destination**; the conversion itself runs in `st20p_rx_get_frame` on the worker thread. The callback therefore computes the grain index (§5.4) and opens the grain (lock- and allocation-free in MXL); because the conversion is done by the CPU, the grain buffers need not be DMA-mapped. Never write unconverted RFC 4175 data into a v210 grain.
 
-Commit the grain with `validSlices == totalSlices` (VERIFIED: MXL `v1.1.0` `mxlGrainInfo` has `validSlices`/`totalSlices`, not `committedSize`; MXL's own `docs/Architecture.md` is outdated here). For frames with `status != complete` write the frame anyway, set `MXL_GRAIN_FLAG_INVALID` (`lib/include/mxl/flow.h`) and count `incomplete_frames`.
+Commit the grain with `validSlices == totalSlices` (VERIFIED: MXL `v1.1.0` `mxlGrainInfo` has `validSlices`/`totalSlices`, not `committedSize`; MXL's own `docs/Architecture.md` is outdated here). For frames with `status != complete` write the frame anyway, set `MXL_GRAIN_FLAG_INVALID` (`lib/include/mxl/flow.h`) and count `incomplete_frames`. **Late partial frames are not written** (owner decision 2026-12-28): with ST 2022-7, MTL hands a frame with missing packets over only after its complete successor. MXL marked its grain when the successor was opened, so a reader sees for that index a grain with `MXL_GRAIN_FLAG_INVALID` and `validSlices` 0, and its payload is what the ring held before; it must not be shown. The frame counts as `rx_frames_total{result="incomplete"}`, not as a write error.
 
 **Egress:** `st20p_tx` with `input_fmt = ST_FRAME_FMT_V210`, `transport_fmt = ST20_FMT_YUV_422_10BIT`, `ST20P_TX_FLAG_EXT_FRAME` (+ `ST20P_TX_FLAG_EXT_FRAME_MANUAL_RELEASE` if needed) pointing at the read-only mmapped grain; MTL converts v210 → RFC 4175 into its own hugepage buffer. Replacement frames (§5.7) come from a pre-filled black frame or a copy of the last good grain. Pacing `ST21_PACING_NARROW` by default (`LINEAR`/`WIDE` configurable). Packing GPM/BPM configurable (default BPM).
 
@@ -662,9 +662,9 @@ Further rules for this scenario: no writes into mirror domains (§8.3), new flow
     "tags": { "urn:x-nmos:tag:location/v1.0": ["Studio 1"] },   // on both nodes and devices
     "http_port": 8080,                  // MXL node; co-location: env override, port mapping or reverse proxy (§15.4)
     "web_port": null,                   // optional own port for /admin, /api, /metrics, health; null = http_port
-    "host_address": "10.10.0.21",       // IPv4 literal announced in hrefs; null = default-route interface's address
+    "host_address": "192.0.2.21",       // IPv4 literal announced in hrefs; null = default-route interface's address
     "public_port": null,                // optional: port advertised in NMOS hrefs (reverse proxy / port mapping)
-    "registry": { "dns_sd": false, "address": "10.10.0.5", "port": 3210 },  // MXL registry; query_address/query_port optional
+    "registry": { "dns_sd": false, "address": "192.0.2.5", "port": 3210 },  // MXL registry; query_address/query_port optional
     "st2110": {                         // ST 2110 node (§7.1)
       "enabled": true, "label": null, "http_port": null,                    // null = label + " ST 2110", http_port + 1
       "host_address": null, "registry": { "dns_sd": false, "address": null }   // no registry by default
@@ -684,8 +684,8 @@ Further rules for this scenario: no writes into mirror domains (§8.3), new flow
     "port_pairs": [                     // exactly one in v1
       {
         "name": "media",
-        "primary":   { "name": "media-p", "pci": "0000:31:00.0", "ip": "10.1.1.21", "netmask": "255.255.255.0", "gateway": "10.1.1.1" },
-        "redundant": { "name": "media-r", "pci": "0000:31:00.1", "ip": "10.2.1.21", "netmask": "255.255.255.0", "gateway": "10.2.1.1" }
+        "primary":   { "name": "media-p", "pci": "0000:31:00.0", "ip": "198.51.100.21", "netmask": "255.255.255.0", "gateway": "198.51.100.1" },
+        "redundant": { "name": "media-r", "pci": "0000:31:00.1", "ip": "203.0.113.21", "netmask": "255.255.255.0", "gateway": "203.0.113.1" }
       }
     ]
   },
@@ -712,8 +712,8 @@ Further rules for this scenario: no writes into mirror domains (§8.3), new flow
       "video": [ { "uid": "…", "label": "CAM 1 V", "width": 1920, "height": 1080, "rate": "50/1",
                    "interlace": "progressive", "colorimetry": "BT709", "tcs": "SDR",
                    "payload_type": 96, "packing": "BPM",
-                   "defaults": { "legs": [ { "multicast": "239.1.1.1", "source": "10.1.1.50", "port": 20000 },
-                                           { "multicast": "239.2.1.1", "source": "10.2.1.50", "port": 20000 } ] } } ],
+                   "defaults": { "legs": [ { "multicast": "233.252.0.11", "source": "198.51.100.50", "port": 20000 },
+                                           { "multicast": "233.252.0.21", "source": "203.0.113.50", "port": 20000 } ] } } ],
       "audio": [ { "uid": "…", "label": "CAM 1 A1-8", "channels": 8, "bit_depth": 24, "sample_rate": 48000,
                    "ptime_us": 1000, "block_us": 1000, "payload_type": 97, "defaults": { "legs": [ … ] } } ],
       "anc":   [ { "uid": "…", "label": "CAM 1 ANC", "payload_type": 100, "defaults": { "legs": [ … ] } } ]
@@ -724,7 +724,7 @@ Further rules for this scenario: no writes into mirror domains (§8.3), new flow
       "missing_data": "black",                           // black | repeat (§5.7)
       "video": [ { …format…, "pacing": "narrow",
                    "read_offset_grains": null,          // or "read_offset_ns"; per MXL Receiver; null = mxl.default_read_offset_* (§5.7)
-                   "defaults": { "legs": [ { "multicast": "239.10.0.1", "port": 20000 }, { … } ] } } ],
+                   "defaults": { "legs": [ { "multicast": "233.252.0.31", "port": 20000 }, { … } ] } } ],
       "audio": [ … ], "anc": [ … ]                       // audio/anc egress essences accept the same read offset keys
     }
   ]
@@ -746,7 +746,7 @@ Ports: the MXL node's `node.http_port` (`NMOS_PORT`, default 8080) carries its N
 | `/api/…` | gateway | JSON REST API used by the UI (§11.3) |
 | `/metrics` | gateway | Prometheus text exposition format 0.0.4 |
 | `/livez` | gateway | 200 when the process and HTTP server are alive. 503 with `{"status":"stuck","threads":[…]}` when a media thread made no progress for 10 s (log `media_thread_stuck`); not during start and stop, and never because of a missing input, registry or controller, and not while a session is created, changed or freed (MTL waits up to 60 s for the ARP answer of a unicast destination) |
-| `/readyz` | gateway | 200 only when: config valid, MTL up, PTP locked (unless `require_lock=false`), clock offset ≤ `max_offset_ns`, all configured domains ok, and each NMOS node with a configured registry (DNS-SD or address) registered (reasons `nmos_not_registered`, `st2110_nmos_not_registered`); `shutting_down` during the shutdown; else 503 with JSON reasons. Discovered/mirror domains and essences in `waiting_for_flow` or `no_signal` (§5.8) do not affect readiness |
+| `/readyz` | gateway | 200 only when: config valid, MTL up, PTP locked (unless `require_lock=false`), clock offset ≤ `max_offset_ns`, all configured domains ok, and each NMOS node with a configured registry (DNS-SD or address) registered (reasons `nmos_not_registered`, `st2110_nmos_not_registered`); `shutting_down` during the shutdown; else 503 with JSON reasons. A kernel TAI offset other than TAI − UTC (37 s) is only the warning `timing_untrusted`. Discovered/mirror domains and essences in `waiting_for_flow` or `no_signal` (§5.8) do not affect readiness |
 | `/statusz` | gateway | human-readable plain-text status (mxl-decklink parity) |
 
 No authentication (§1.3). All mutating `/api` routes require `Content-Type: application/json` and reject cross-origin requests (check `Origin` against `Host`).
@@ -791,6 +791,8 @@ Every endpoint also answers under `/api/v1/…` (`/api/v1/status`, `/api/v1/conf
 | `/api/preflight` | GET | preflight results |
 | `/api/restart` | POST | graceful exit for supervisor restart |
 
+A change that cannot be saved because the disk is full answers **507** and changes nothing; any other system error answers 500. Both have a JSON body with `error`.
+
 ---
 
 ## 12. Metrics and Grafana
@@ -806,6 +808,8 @@ Implement a minimal registry like mxl-decklink `src/ops/metrics.*` (no external 
 | `mxl_st2110_gateway_mtl_v210_converter` | gauge=1 | `path` (`avx512_vbmi2\|avx512\|scalar`: the v210 ↔ RFC 4175 converter MTL uses; no AVX2 path in MTL v26.09; absent without MTL) |
 | `mxl_st2110_gateway_ready` | gauge | — |
 | `mxl_st2110_gateway_restart_required` | gauge | — |
+| `mxl_st2110_gateway_timing_trusted` | gauge | — (1: kernel TAI offset = TAI − UTC, 37 s) |
+| `mxl_st2110_gateway_realtime_active` | gauge | — (1: every media thread has its real-time priority) |
 | `mxl_st2110_gateway_ptp_locked` | gauge | `port` (`p\|r`; both ports run PTP when redundant, §4.3) |
 | `mxl_st2110_gateway_ptp_selected` | gauge | `port` (1 for the port whose PTP instance steers the PHC, chosen by the dual-port BMCA, §5.5) |
 | `mxl_st2110_gateway_ptp_selection_changes_total` | counter | — |
@@ -827,6 +831,8 @@ Implement a minimal registry like mxl-decklink `src/ops/metrics.*` (no external 
 | `mxl_st2110_gateway_ingest_worker_loop_seconds` | histogram | essence (busy time of the ingest worker per frame/block, outside its wait for the next one; buckets 10 µs … 100 ms) |
 | `mxl_st2110_gateway_ingest_audio_commit_age_seconds` | histogram | essence (audio ingest: TAI at each MXL commit − TAI of the end of the block; buckets 0.25 ms … 100 ms; since 1.1.3) |
 | `mxl_st2110_gateway_ingest_audio_commit_age_max_seconds` | gauge | essence (largest of those in the last 10–20 s; since 1.1.3) |
+| `mxl_st2110_gateway_ingest_video_commit_age_seconds` | histogram | essence (video ingest: TAI at each MXL commit − origin time of the frame; buckets 5 ms … 200 ms) |
+| `mxl_st2110_gateway_ingest_video_commit_age_max_seconds` | gauge | essence (largest of those in the last 10–20 s) |
 | `mxl_st2110_gateway_sender_enabled` | gauge | essence + `sender` (MXL Sender: IS-05 `master_enable`, §7.4) |
 | `mxl_st2110_gateway_mxl_grains_written_total`, `mxl_st2110_gateway_mxl_samples_written_total`, `mxl_st2110_gateway_mxl_write_errors_total` | counter | essence |
 | `mxl_st2110_gateway_rx_field_parity_corrected_total` | counter | essence (ingest, interlaced: fields written one grain index later so that the first field is on an even index, §5.4) |
@@ -840,6 +846,7 @@ Implement a minimal registry like mxl-decklink `src/ops/metrics.*` (no external 
 | `mxl_st2110_gateway_mxl_reader_info` | gauge=1 | essence + `domain_id, domain_path, domain_kind` (`configured\|discovered\|mirror`), `flow_id` — resolved domain of every enabled MXL Receiver; the series is replaced when the resolution changes |
 | `mxl_st2110_gateway_mxl_discovered_domains` | gauge | `kind` (`discovered\|mirror\|conflict`) (§8.5) |
 | `mxl_st2110_gateway_tx_frames_total`, `mxl_st2110_gateway_tx_late_frames_total` | counter | essence |
+| `mxl_st2110_gateway_tx_leg_packets_total`, `mxl_st2110_gateway_tx_leg_bytes_total` | counter | essence + `leg` (`p|r`) |
 | `mxl_st2110_gateway_egress_lead_ns` | gauge | essence (time from grain available to TX deadline; negative = late) |
 | `mxl_st2110_gateway_nmos_registered` | gauge | `node` (`mxl`, `st2110`; one series per running node) |
 | `mxl_st2110_gateway_nmos_activations_total` | counter | `kind` (`sender|receiver`), `transport`, `result` |
@@ -893,7 +900,7 @@ Build args (one place, mirrored in CI): `MTL_REF`, `DPDK_VER`, `MXL_REF`, `MXL_R
 
 ### 14.3 Preflight (`mxl-st2110-gateway --preflight`, also run at startup and served at `/api/preflight`)
 
-Checks with actionable messages (each with a README anchor): hugepages mounted and free pages sufficient for the configured sessions (estimate per session); `/dev/vfio/vfio` present; each configured PCI address exists in `/sys/bus/pci/devices`, is bound to `vfio-pci`, has an IOMMU group whose node exists in `/dev/vfio`; device is an E810/E830 (vendor 0x8086, warn otherwise); capabilities present (`CAP_IPC_LOCK`, `CAP_SYS_NICE`, `CAP_SYS_TIME` if needed); MXL domains tmpfs and not mirror domains (§8.3); `mxl.scan_path` exists and is readable, with a listing of discovered/mirror domains and conflicts (informational, §8.5); kernel TAI offset (`adjtimex`) consistent with the PTP mode — a zero offset outside `builtin_phc2sys` is a warning (in `builtin_phc2sys` it is only reported: MTL sets it) that names the multi-host requirement of §5.1; the node ports and `node.web_port` free (warning: the listener then exits 75) and `node.http_port` not one of the sibling defaults of §15.4 (warning); lcores exist and are not shared with `app_cpus`. Startup aborts with exit code 78 on any hard failure; soft failures are warnings in the UI.
+Checks with actionable messages (each with a README anchor): hugepages mounted and free pages sufficient for the configured sessions (estimate per session); `/dev/vfio/vfio` present; each configured PCI address exists in `/sys/bus/pci/devices`, is bound to `vfio-pci`, has an IOMMU group whose node exists in `/dev/vfio`; device is an E810/E830 (vendor 0x8086, warn otherwise); capabilities present (`CAP_IPC_LOCK`, `CAP_SYS_NICE`, `CAP_SYS_TIME` if needed); MXL domains tmpfs and not mirror domains (§8.3); `mxl.scan_path` exists and is readable, with a listing of discovered/mirror domains and conflicts (informational, §8.5); kernel TAI offset (`adjtimex`) consistent with the PTP mode — an offset other than the current TAI − UTC (37 s) outside `builtin_phc2sys` is a warning (in `builtin_phc2sys` it is only reported: MTL sets it) that names the multi-host requirement of §5.1; the node ports and `node.web_port` free (warning: the listener then exits 75) and `node.http_port` not one of the sibling defaults of §15.4 (warning); lcores exist and are not shared with `app_cpus`. Startup aborts with exit code 78 on any hard failure; soft failures are warnings in the UI.
 
 ### 14.4 Signals and Exit Codes
 
@@ -935,7 +942,7 @@ services:
     environment:
       NMOS_SEED: gw-studio1           # every NMOS id and the output domain id (§7.3)
       NMOS_LABEL: GW-STUDIO1
-      NMOS_REGISTRY_ADDRESS: "10.10.0.5"   # static MXL registry; no DNS-SD
+      NMOS_REGISTRY_ADDRESS: "192.0.2.5"   # static MXL registry; no DNS-SD
       NMOS_REGISTRY_PORT: "3210"
       NMOS_PORT: "8080"               # e.g. 8090 when mxl-decklink already uses 8080 on this host (§15.4)
       MXL_DOMAIN_SCAN_PATH: /Volumes/mxl

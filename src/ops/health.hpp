@@ -28,6 +28,7 @@ namespace mxlgw::ops
         /// ST 2110 node (node.st2110.registry).
         bool st2110RegistryConfigured = false;
         bool st2110Registered = false;
+        bool timingTrusted = true; // the kernel's TAI offset is right
         bool shuttingDown = false;
         std::vector<std::string> extraReasons;
     };

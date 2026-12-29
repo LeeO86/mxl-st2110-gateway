@@ -52,7 +52,7 @@ spec:
             - name: NMOS_HOST_ADDRESS
               valueFrom: { fieldRef: { fieldPath: status.hostIP } }
             # One static registry (the platform's MXL registry); no DNS-SD, no Avahi/D-Bus mounts.
-            - { name: NMOS_REGISTRY_ADDRESS, value: "10.10.0.5" }
+            - { name: NMOS_REGISTRY_ADDRESS, value: "192.0.2.5" }
             - { name: NMOS_REGISTRY_PORT, value: "3210" }
             - { name: NMOS_DNS_SD, value: "false" }
             # MXL node (NMOS, UI, API, metrics, health); the ST 2110 node listens on NMOS_PORT + 1.

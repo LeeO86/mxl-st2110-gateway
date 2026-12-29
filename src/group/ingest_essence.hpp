@@ -173,7 +173,7 @@ namespace mxlgw::group
         std::atomic<std::int64_t> _ageNs{0};
         std::atomic<std::int64_t> _ageMaxNs{0};     // current 10 s window
         std::atomic<std::int64_t> _ageMaxPrevNs{0}; // previous window
-        std::atomic<bool> _haveAudioAge{false};
+        std::atomic<bool> _haveCommitAge{false};
         std::int64_t _ageWindowStartNs = 0; // worker only
 
         std::thread _thread;

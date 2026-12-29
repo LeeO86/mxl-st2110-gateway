@@ -311,12 +311,17 @@ namespace
         iv.workerLoop.front() = 3;
         iv.workerLoop.back() = 1;
         iv.workerLoopNs = 200'000'000;
-        iv.haveAudioAge = true;
-        iv.audioAge[2] = 4;
-        iv.audioAge.back() = 1;
-        iv.audioAgeNs = 150'000'000;
-        iv.audioAgeMaxNs = 120'000'000;
+        iv.haveCommitAge = true;
+        iv.commitAge[2] = 4;
+        iv.commitAge.back() = 1;
+        iv.commitAgeNs = 150'000'000;
+        iv.commitAgeMaxNs = 120'000'000;
         ingest.essences.push_back(iv);
+        auto ia = iv;
+        ia.uid = *util::parseUuid(testutil::uid(7));
+        ia.label = "CAM 1 A";
+        ia.type = config::EssenceType::Audio;
+        ingest.essences.push_back(ia);
         in.groups.push_back(ingest);
 
         group::GroupSnapshot egress;
@@ -352,7 +357,9 @@ namespace
 TEST_CASE("metrics export covers every §12.1 family in valid exposition format")
 {
     ops::MetricsWriter w;
-    ops::exportMetrics(w, fullMetricsInput());
+    auto in = fullMetricsInput();
+    in.realtimeActive = false;
+    ops::exportMetrics(w, in);
     auto const text = w.render();
 
     std::set<std::string> families;
@@ -417,6 +424,12 @@ TEST_CASE("metrics export covers every §12.1 family in valid exposition format"
                              "mxl_st2110_gateway_ingest_audio_commit_age_seconds_sum",
                              "mxl_st2110_gateway_ingest_audio_commit_age_seconds_count",
                              "mxl_st2110_gateway_ingest_audio_commit_age_max_seconds",
+                             "mxl_st2110_gateway_ingest_video_commit_age_seconds_bucket",
+                             "mxl_st2110_gateway_ingest_video_commit_age_max_seconds",
+                             "mxl_st2110_gateway_tx_leg_packets_total",
+                             "mxl_st2110_gateway_tx_leg_bytes_total",
+                             "mxl_st2110_gateway_timing_trusted",
+                             "mxl_st2110_gateway_realtime_active",
                              "mxl_st2110_gateway_mxl_grains_written_total",
                              "mxl_st2110_gateway_mxl_samples_written_total",
                              "mxl_st2110_gateway_mxl_write_errors_total",
@@ -477,7 +490,7 @@ TEST_CASE("metrics export covers every §12.1 family in valid exposition format"
             ones[m[1]] += m[2] == "1" ? 1 : 0;
         }
     }
-    REQUIRE(ones.size() == 2);
+    REQUIRE(ones.size() == 3);
     for (auto const& [uid, n] : ones)
     {
         CHECK_MESSAGE(n == 1, uid);

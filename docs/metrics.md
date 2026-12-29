@@ -26,6 +26,8 @@
 | `mxl_st2110_gateway_mtl_v210_converter` | gauge = 1 | `path` | Path of MTL's v210 ↔ RFC 4175 converters on this CPU: `avx512_vbmi2`, `avx512` or `scalar`. MTL v26.09 has no AVX2 path for them, so `level="avx2"` (e.g. an i9-9900K) means `scalar` (about 3.5× the CPU of the AVX-512 path per stream and direction). It is the path the CPU allows: MTL still converts a line in scalar code when its pixel-group count does not fit the AVX-512 kernels (a multiple of 12 for VBMI2, of 3 for AVX-512); full 1080p and 2160p lines fit. `unknown` for a SIMD level this gateway does not know. Absent with the `mock` backend. |
 | `mxl_st2110_gateway_ready` | gauge | — | 1 when `/readyz` is 200 |
 | `mxl_st2110_gateway_restart_required` | gauge | — | 1 when persisted changes (node, nic, ptp, mxl, import) need a restart |
+| `mxl_st2110_gateway_timing_trusted` | gauge | — | 1 when the kernel's TAI offset is the current TAI − UTC (37 s), so `CLOCK_TAI` is TAI; else 0 (warning `timing_untrusted` in `/readyz`). With `builtin_phc2sys` it becomes 1 once MTL has set the offset. It says nothing about the PTP lock |
+| `mxl_st2110_gateway_realtime_active` | gauge | — | 1 when every media thread of the gateway got its `SCHED_FIFO` priority, 0 when the system refused it (`realtime_refused` in the log); absent before the first group runs. MTL's own lcores are not part of it |
 
 ## PTP and clock
 
@@ -77,6 +79,8 @@ All `mxl_st2110_gateway_ptp_*` series exist only while MTL runs PTP (`ptp.mode` 
 | `mxl_st2110_gateway_ingest_worker_loop_seconds` | histogram | essence labels (+ `le`) | time the essence's real-time worker is busy per frame or audio block, outside its wait for the next one (MXL write, audio conversion, state updates); buckets 10 µs … 100 ms. A stall of the worker shows as a high quantile here and later as `dropped` or `incomplete` frames. Since 1.0.14 |
 | `mxl_st2110_gateway_ingest_audio_commit_age_seconds` | histogram | essence labels (+ `le`) | audio ingest: TAI at each MXL commit minus the TAI of the end of the block committed, so how late a reader can first read those samples (MTL delivery, worker wake-up, conversion, commit). Buckets 0.25 ms … 100 ms. Unlike `ingest_origin_age_ns` (the last value at scrape time) it counts every block, so short bursts of late blocks show. Since 1.1.3 |
 | `mxl_st2110_gateway_ingest_audio_commit_age_max_seconds` | gauge | essence labels | the largest of those ages in the last 10 to 20 s (two 10 s windows), so a scrape every 15 s sees every spike. Since 1.1.3 |
+| `mxl_st2110_gateway_ingest_video_commit_age_seconds` | histogram | essence labels (+ `le`) | video ingest: TAI at each MXL commit minus the origin time of the frame (from its RTP timestamp), so the age of the picture when a reader can first read it. A sender spreads a frame over nearly a whole frame time, so about one frame time is the minimum |
+| `mxl_st2110_gateway_ingest_video_commit_age_max_seconds` | gauge | essence labels | the largest of those ages in the last 10 to 20 s |
 | `mxl_st2110_gateway_sender_enabled` | gauge | essence labels, `sender` | 1 while the MXL Sender is switched on (IS-05 `master_enable`), 0 when a controller switched it off: no flow is written then. `sender` is the essence label |
 | `mxl_st2110_gateway_mxl_grains_written_total` | counter | essence labels | grains committed (video, ANC) |
 | `mxl_st2110_gateway_mxl_samples_written_total` | counter | essence labels | audio samples committed |
@@ -98,6 +102,7 @@ All `mxl_st2110_gateway_ptp_*` series exist only while MTL runs PTP (`ptp.mode` 
 | `mxl_st2110_gateway_mxl_reader_info` | gauge = 1 | essence labels, `domain_id, domain_path, domain_kind, flow_id` | resolved domain of an enabled MXL Receiver; `domain_kind` ∈ `configured`, `discovered`, `mirror`; replaced when the resolution changes |
 | `mxl_st2110_gateway_tx_frames_total` | counter | essence labels | frames/blocks handed to MTL |
 | `mxl_st2110_gateway_tx_late_frames_total` | counter | essence labels | frames that missed their transmit time: dropped by MTL as late, or not handed over by the gateway (transmit time passed, sender queue full); each counted once since 1.0.8 |
+| `mxl_st2110_gateway_tx_leg_packets_total`, `mxl_st2110_gateway_tx_leg_bytes_total` | counter | essence labels, `leg` | packets and bytes sent per ST 2022-7 leg (MTL's session counters; they start at 0 when the sender is created again) |
 | `mxl_st2110_gateway_egress_lead_ns` | gauge | essence labels | time from handing the last frame (audio: block) to MTL to its transmit time; negative = late |
 
 ## NMOS and MXL domains
