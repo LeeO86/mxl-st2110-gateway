@@ -87,6 +87,10 @@ namespace mxlgw::config
         /// Validates `fileJson` as it would be after the environment overlay.
         ParseResult validateFile(nlohmann::ordered_json const& fileJson, EnvOverlay* overlayOut = nullptr) const;
 
+        /// validateFile() plus the domain ids on disk: with another id than the existing domain_def.json the next
+        /// start would end with 78 (domain_id_mismatch), without a UI to correct it.
+        ParseResult validateForSave(nlohmann::ordered_json const& fileJson, EnvOverlay* overlayOut = nullptr) const;
+
     private:
         UpdateResult commit(nlohmann::ordered_json newFile);
         void rebuildSnapshot(nlohmann::ordered_json file, std::string raw);

@@ -275,7 +275,7 @@ namespace mxlgw::ops
                   {
                       return error;
                   }
-                  auto const result = services.store().validateFile(*body);
+                  auto const result = services.store().validateForSave(*body);
                   return HttpResponse::json({{"valid", result.ok()}, {"errors", errorsJson(result.errors)}});
               });
         r.add("GET", "/api/schema",
