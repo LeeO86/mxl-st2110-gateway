@@ -6,6 +6,7 @@
 #include <openssl/evp.h>
 
 #include "config/minimal_embedded.hpp"
+#include "mxlbridge/domaindef.hpp"
 #include "util/fs.hpp"
 #include "util/logging.hpp"
 #include "util/strings.hpp"
@@ -171,6 +172,30 @@ namespace mxlgw::config
         return result;
     }
 
+    ParseResult ConfigStore::validateForSave(ojson const& fileJson, EnvOverlay* overlayOut) const
+    {
+        auto result = validateFile(fileJson, overlayOut);
+        if (!result.ok())
+        {
+            return result;
+        }
+        auto const& domains = result.config->mxl.domains;
+        for (std::size_t i = 0; i < domains.size(); ++i)
+        {
+            auto const path = mxlbridge::domainDefPath(domains[i].path);
+            auto const text = domains[i].id ? util::readFile(path) : std::nullopt;
+            std::string ignored;
+            auto const existing = text ? mxlbridge::parseDomainDef(*text, ignored) : std::nullopt;
+            if (existing && existing->id != *domains[i].id)
+            {
+                result.errors.push_back({"/mxl/domains/" + std::to_string(i) + "/id", "the domain in " + domains[i].path + " already has the id " +
+                                                                                          existing->id.toString() +
+                                                                                          " (domain_def.json); use this id, no id, or another directory"});
+            }
+        }
+        return result;
+    }
+
     void ConfigStore::rebuildSnapshot(ojson file, std::string raw)
     {
         EnvOverlay overlay;
@@ -260,7 +285,7 @@ namespace mxlgw::config
         // caller holds _mutex
         UpdateResult result;
         EnvOverlay overlay;
-        auto parsed = validateFile(newFile, &overlay);
+        auto parsed = validateForSave(newFile, &overlay);
         if (!parsed.ok())
         {
             result.errors = parsed.errors;

@@ -289,3 +289,21 @@ TEST_CASE("heartbeat: only a thread without a beat for longer than the limit is 
     }
     CHECK(util::Heartbeat::stuck(50ms).empty()); // the loop has ended
 }
+
+TEST_CASE("heartbeat: a paused thread is not stuck, and the time starts again after the pause")
+{
+    using namespace std::chrono_literals;
+    util::Heartbeat::Pause const noHeartbeat; // does nothing
+    util::Heartbeat waiting{"waiting"};
+    {
+        util::Heartbeat::Pause const outer;
+        {
+            util::Heartbeat::Pause const inner;
+        }
+        std::this_thread::sleep_for(60ms);
+        CHECK(util::Heartbeat::stuck(50ms).empty());
+    }
+    CHECK(util::Heartbeat::stuck(50ms).empty());
+    std::this_thread::sleep_for(60ms);
+    CHECK(util::Heartbeat::stuck(50ms) == std::vector<std::string>{"waiting"});
+}

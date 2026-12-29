@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <filesystem>
 #include <set>
 #include <system_error>
 #include <thread>
@@ -351,6 +352,38 @@ TEST_CASE("export and import round trip with and without keep_ids (§9.4)")
 
     CHECK(api.call("POST", "/api/config/import", broken.dump()).status == 400);
     CHECK(api.call("GET", "/api/schema").contentType == "application/schema+json");
+}
+
+TEST_CASE("another domain id than the existing domain_def.json is refused by validate, import and save")
+{
+    Api api;
+    auto config = api.file();
+    auto const domain = api.dir.file("domain");
+    std::filesystem::create_directories(domain);
+    config["mxl"]["domains"][0]["path"] = domain;
+    config["mxl"]["domains"][0]["id"] = testutil::uid(1);
+    auto const def = [&](int n) { testutil::writeFile(domain + "/domain_def.json", json{{"id", testutil::uid(n)}}.dump()); };
+    auto const before = api.file();
+
+    def(2);
+    auto const report = Api::body(api.call("POST", "/api/config/validate", config.dump()));
+    CHECK(report["valid"] == false);
+    REQUIRE(report["errors"].size() == 1);
+    CHECK(report["errors"][0].dump().find("/mxl/domains/0/id") != std::string::npos);
+    CHECK(report["errors"][0].dump().find("already has the id " + testutil::uid(2)) != std::string::npos);
+    CHECK(api.call("POST", "/api/config/import", config.dump()).status == 400);
+    CHECK(api.call("PUT", "/api/config", config.dump(), {{"if-match", api.etag()}}).status == 400);
+    CHECK(api.file() == before);
+
+    // Without an id the gateway takes the one on disk, also for an import with new ids.
+    auto noId = config;
+    noId["mxl"]["domains"][0].erase("id");
+    CHECK(Api::body(api.call("POST", "/api/config/validate", noId.dump()))["valid"] == true);
+    CHECK(api.call("POST", "/api/config/import?keep_ids=false", config.dump()).status == 200);
+
+    // The same id.
+    def(1);
+    CHECK(api.call("PUT", "/api/config", config.dump(), {{"if-match", api.etag()}}).status == 200);
 }
 
 TEST_CASE("a hand edit blocks UI saves until overwritten (§9.2)")

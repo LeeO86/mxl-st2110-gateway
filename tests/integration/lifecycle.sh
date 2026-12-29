@@ -32,7 +32,7 @@ import json, re, sys
 l = json.loads(sys.argv[1])
 assert re.fullmatch(r"[0-9a-f]{40}", l.get("io.dmf.mxl.revision", "")), "io.dmf.mxl.revision"
 assert l.get("org.opencontainers.image.source", "").startswith("https://github.com/"), "source"
-assert l.get("org.opencontainers.image.licenses") == "MIT", "licenses"
+assert l.get("org.opencontainers.image.licenses") == "MIT AND LicenseRef-Intel-ice-DDP", "licenses"
 assert "org.opencontainers.image.revision" in l, "revision"
 PY
 pass "image runs as 1000:1000 with the OCI and io.dmf.mxl.revision labels"
