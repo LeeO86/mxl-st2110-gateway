@@ -33,7 +33,7 @@ METRICS = {
     "mxl_st2110_gateway_rx_leg_seq_lost_total", "mxl_st2110_gateway_rx_wrong_payload_type_dropped_total", "mxl_st2110_gateway_ingest_origin_age_ns", "mxl_st2110_gateway_ingest_worker_loop_seconds",
     "mxl_st2110_gateway_ingest_audio_commit_age_seconds", "mxl_st2110_gateway_ingest_audio_commit_age_max_seconds",
     "mxl_st2110_gateway_mxl_grains_written_total", "mxl_st2110_gateway_mxl_samples_written_total", "mxl_st2110_gateway_mxl_write_errors_total",
-    "mxl_st2110_gateway_rx_field_parity_corrected_total",
+    "mxl_st2110_gateway_rx_field_parity_corrected_total", "mxl_st2110_gateway_sender_enabled", "mxl_st2110_gateway_input_missing_samples_total",
     "mxl_st2110_gateway_mxl_grains_read_total", "mxl_st2110_gateway_mxl_read_timeouts_total", "mxl_st2110_gateway_mxl_late_reads_total",
     "mxl_st2110_gateway_mxl_grains_invalid_total", "mxl_st2110_gateway_mxl_grains_short_total", "mxl_st2110_gateway_mxl_flow_not_found_total", "mxl_st2110_gateway_mxl_read_lag_grains",
     "mxl_st2110_gateway_mxl_reader_info", "mxl_st2110_gateway_mxl_discovered_domains",
@@ -289,8 +289,9 @@ def build():
         (f"rate(mxl_st2110_gateway_mxl_samples_written_total{{{ingest}}}[$__rate_interval])", "{{group}} / {{essence}} samples"),
         (f"rate(mxl_st2110_gateway_mxl_write_errors_total{{{ingest}}}[$__rate_interval])", "{{group}} / {{essence}} errors"),
         (f"rate(mxl_st2110_gateway_rx_field_parity_corrected_total{{{ingest}}}[$__rate_interval])", "{{group}} / {{essence}} field parity corrected"),
+        (f"mxl_st2110_gateway_sender_enabled{{{ingest}}} == 0", "{{group}} / {{essence}} switched off (0)"),
     ], unit="ops", min_zero=True,
-        description="Field parity corrected (interlaced): fields written one grain later because the sender's RTP timestamps are off the frame grid (§5.4)."), 8, 7)
+        description="Switched off: a controller set master_enable of the MXL Sender to false, no flow is written. Field parity corrected (interlaced): fields written one grain later because the sender's RTP timestamps are off the frame grid (§5.4)."), 8, 7)
     L.add(timeseries("Worker busy time p99.9", [
         (f"histogram_quantile(0.999, sum by (instance, group, essence, le) (rate(mxl_st2110_gateway_ingest_worker_loop_seconds_bucket{{{ingest}}}[$__rate_interval])))",
          "{{group}} / {{essence}}"),
@@ -320,6 +321,7 @@ def build():
         (f"rate(mxl_st2110_gateway_mxl_grains_invalid_total{{{egress}}}[$__rate_interval])", "{{group}} / {{essence}} invalid"),
         (f"rate(mxl_st2110_gateway_mxl_grains_short_total{{{egress}}}[$__rate_interval])", "{{group}} / {{essence}} too small"),
         (f"rate(mxl_st2110_gateway_mxl_late_reads_total{{{egress}}}[$__rate_interval])", "{{group}} / {{essence}} late"),
+        (f"rate(mxl_st2110_gateway_input_missing_samples_total{{{egress}}}[$__rate_interval])", "{{group}} / {{essence}} missing samples"),
     ], unit="ops", min_zero=True), 8, 7)
     L.add(table("Essence state", f"mxl_st2110_gateway_essence_state{{{ESS}}} == 1", ["instance", "direction", "group", "essence", "type", "state"],
                 overrides=[text_colour_override("state", STATE_COLOURS)],
