@@ -15,6 +15,7 @@ namespace mxlgw::util
 
         std::mutex registryMutex;
         std::set<Heartbeat*> registry;
+        thread_local Heartbeat* ofThisThread = nullptr;
     }
 
     Heartbeat::Heartbeat(std::string name)
@@ -23,17 +24,37 @@ namespace mxlgw::util
     {
         std::lock_guard const lock{registryMutex};
         registry.insert(this);
+        ofThisThread = this;
     }
 
     Heartbeat::~Heartbeat()
     {
         std::lock_guard const lock{registryMutex};
         registry.erase(this);
+        ofThisThread = nullptr;
     }
 
     void Heartbeat::beat() noexcept
     {
         _last.store(steadyNs(), std::memory_order_relaxed);
+    }
+
+    Heartbeat::Pause::Pause() noexcept
+        : _heartbeat(ofThisThread)
+    {
+        if (_heartbeat != nullptr)
+        {
+            _heartbeat->_pauses.fetch_add(1);
+        }
+    }
+
+    Heartbeat::Pause::~Pause()
+    {
+        if (_heartbeat != nullptr)
+        {
+            _heartbeat->beat();
+            _heartbeat->_pauses.fetch_sub(1); // after the beat: stuck() never sees the old time without the pause
+        }
     }
 
     std::vector<std::string> Heartbeat::stuck(std::chrono::nanoseconds limit)
@@ -43,7 +64,7 @@ namespace mxlgw::util
         std::lock_guard const lock{registryMutex};
         for (auto const* h : registry)
         {
-            if (now - h->_last.load(std::memory_order_relaxed) > limit.count())
+            if (h->_pauses.load() == 0 && now - h->_last.load(std::memory_order_relaxed) > limit.count())
             {
                 names.push_back(h->_name);
             }

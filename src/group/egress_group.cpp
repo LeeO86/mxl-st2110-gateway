@@ -320,6 +320,10 @@ namespace mxlgw::group
             ntx = std::move(e.ntx);
         }
         // Freed outside the lock: MTL flushes (and sleeps) while it frees a session.
+        util::Heartbeat::Pause const pause;
+        vtx.reset();
+        atx.reset();
+        ntx.reset();
     }
 
     void EgressGroup::scheduleRetry(Essence& e, std::int64_t steadyNow, char const* reason)
@@ -471,6 +475,7 @@ namespace mxlgw::group
         }
         if (e.hasTx() && legsChanged)
         {
+            util::Heartbeat::Pause const pause; // ARP of the new destination
             bool const ok = e.vtx ? e.vtx->updateDestination(want.legs) : e.atx ? e.atx->updateDestination(want.legs) : e.ntx->updateDestination(want.legs);
             log::info("egress_destination_updated", {{"group", _spec.group.label}, {"essence", e.label}, {"ok", ok}});
             if (ok)
@@ -485,6 +490,7 @@ namespace mxlgw::group
         }
         try
         {
+            util::Heartbeat::Pause const pause; // ARP of the destination
             // Read one grain + the read offset after T(i), sent at T(i) + output delay. The MTL backend caps
             // video at 8 frames; the config check keeps output delay - read offset within 5 grains for that.
             auto const grainsAhead = static_cast<int>(ceilDiv(_outputDelayNs + _cadenceNs, _cadenceNs)) + 2;
@@ -1117,6 +1123,7 @@ namespace mxlgw::group
             bool stop = false;
             while (true)
             {
+                alive.beat(); // the read offset may be as long as the limit of /livez
                 auto const now = media::hostTaiNs();
                 if (now >= readStart)
                 {
