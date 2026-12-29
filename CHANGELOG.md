@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - **A sender that a controller switched off stays off**, also after the group was disabled and enabled again. The state file has the same format as in 1.1.5. After a downgrade to 1.1.5 the sender stays off as well, but 1.1.5 switches it on when its group is disabled and enabled; a new update takes over what 1.1.5 saved.
 - **Two groups or essences may have the same label.** 1.1.5 and older refuse such a file with exit 78: rename one before a downgrade.
 - **No more moving image tags `1.1` and `1`.** They stay where they are and get no new versions; use the full version or the digest. `latest` still moves.
+- **A host kernel with a wrong TAI offset is now an error in the log** (`timing_untrusted`) and a warning in `/readyz`, not only when the offset is 0. The gateway starts and stays ready as before.
+- **The example addresses changed.** The examples in `config/examples`, `deploy/k8s` and `docker` use documentation addresses (`192.0.2.x`, `198.51.100.x`, `203.0.113.x`, `233.252.0.x`). Files you copied before are not affected; put your own addresses in before you use the new ones.
 
 ### Added
 
@@ -19,6 +21,11 @@ All notable changes to this project are documented here. The format follows [Kee
 - Metric `mxl_st2110_gateway_sender_enabled{…, sender}`: 1 on, 0 switched off.
 - Metric `mxl_st2110_gateway_input_missing_samples_total{…, input}`: audio samples per channel that an MXL Receiver did not get in time.
 - `/livez` answers 503 with the thread names when a media thread made no progress for 10 s (log `media_thread_stuck`). A missing input, registry or controller never does that.
+- Metrics `mxl_st2110_gateway_ingest_video_commit_age_seconds` (histogram) and `mxl_st2110_gateway_ingest_video_commit_age_max_seconds`: how old a picture is when it becomes readable in MXL.
+- Metrics `mxl_st2110_gateway_tx_leg_packets_total` and `mxl_st2110_gateway_tx_leg_bytes_total`: what went out on each ST 2022-7 leg. `/api/v1/status` has them as `legs` per egress essence.
+- Metric `mxl_st2110_gateway_timing_trusted`: 1 when the kernel's TAI offset is right (37 s).
+- Metric `mxl_st2110_gateway_realtime_active`: 0 when the system refused the real-time priority of a media thread; the log says it once (`realtime_refused`).
+- `docs/acceptance.md`: how to test the E810 without root.
 - Warning `duplicate_label` in the log, in `/readyz` and in the UI.
 - The image has a list of the third-party software with versions and license texts: `/usr/share/doc/mxl-st2110-gateway/THIRD_PARTY_LICENSES.md`.
 
@@ -27,6 +34,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - `null` for `mxl_domain_id` or `mxl_flow_id` of an MXL Sender means its own ids, like `auto`; `/active` shows them. Before, `/active` showed `null`.
 - A scheduled activation of an MXL Sender is no longer lost when its group is disabled and enabled before it is due.
 - After a change of a group, IS-04 `subscription.active` of its senders and receivers was `false` until the next activation, although they were enabled.
+
+- A configuration change on a full disk answers HTTP 507 (was 501), and nothing changes. Another system error answers 500 with the reason.
+- `mxl_st2110_gateway_mxl_write_errors_total` counts an incomplete video frame again when it has the same timestamp as the last written one. Only MTL's late hand-over, exactly one frame behind, is not a write error.
 
 ### Changed
 
