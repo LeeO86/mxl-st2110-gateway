@@ -35,13 +35,13 @@ data:
             "primary": {
               "name": "media-p",
               "pci": "env:PCIDEVICE_INTEL_COM_E810_MEDIA_P",
-              "ip": "10.1.1.22",
+              "ip": "198.51.100.22",
               "netmask": "255.255.255.0"
             },
             "redundant": {
               "name": "media-r",
               "pci": "env:PCIDEVICE_INTEL_COM_E810_MEDIA_R",
-              "ip": "10.2.1.22",
+              "ip": "203.0.113.22",
               "netmask": "255.255.255.0"
             }
           }
@@ -84,11 +84,11 @@ data:
               "defaults": {
                 "legs": [
                   {
-                    "multicast": "239.50.0.1",
+                    "multicast": "233.252.0.51",
                     "port": 20000
                   },
                   {
-                    "multicast": "239.60.0.1",
+                    "multicast": "233.252.0.61",
                     "port": 20000
                   }
                 ]
@@ -106,11 +106,11 @@ data:
               "defaults": {
                 "legs": [
                   {
-                    "multicast": "239.50.0.2",
+                    "multicast": "233.252.0.52",
                     "port": 20000
                   },
                   {
-                    "multicast": "239.60.0.2",
+                    "multicast": "233.252.0.62",
                     "port": 20000
                   }
                 ]
@@ -167,7 +167,7 @@ spec:
             - name: NMOS_HOST_ADDRESS
               valueFrom: { fieldRef: { fieldPath: status.hostIP } }
             # The NMOS registry both hosts and the mxl-fabrics-agents use (no DNS-SD).
-            - { name: NMOS_REGISTRY_ADDRESS, value: "10.10.0.5" }
+            - { name: NMOS_REGISTRY_ADDRESS, value: "192.0.2.5" }
             - { name: NMOS_REGISTRY_PORT, value: "3210" }
             - { name: SHUTDOWN_TIMEOUT_S, value: "10" }
           ports:
