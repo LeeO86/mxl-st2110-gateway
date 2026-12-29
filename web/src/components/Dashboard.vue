@@ -76,6 +76,7 @@ const clockKind = computed(() => {
         <div v-for="e in g.essences" :key="e.uid" class="essence">
           <div class="row" style="align-items: center">
             <strong style="flex: 2">{{ e.label }}</strong>
+            <Pill v-if="e.sender_enabled === false" text="off by NMOS" kind="warn" title="The MXL Sender is switched off (IS-05 master_enable is false): no flow is written" />
             <Pill :text="e.state" :kind="STATE_KIND[e.state] || 'neutral'" :title="e.reason" />
           </div>
           <div class="note" v-if="e.reason">{{ e.reason }}</div>
