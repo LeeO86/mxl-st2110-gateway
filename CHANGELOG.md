@@ -6,17 +6,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
-- Video ingest with packet loss on both legs: an incomplete frame no longer counts as an MXL write error. With ST 2022-7, MTL keeps a frame with missing packets until it needs the frame slot again, so it hands the frame over behind its complete successor. The gateway could not write it any more (MXL had already marked that grain invalid when the successor was opened) and counted `mxl_st2110_gateway_mxl_write_errors_total` once per such frame: with every second frame incomplete, half of all frames showed as write errors. Readers saw and see these frames as invalid grains. A complete frame behind the last committed grain is still a write error.
-- `mxl_st2110_gateway_rx_frames_total`: `result="incomplete"` counted every incomplete frame twice, and `result="complete"` had them subtracted twice, so it was too small and could fall. Both now come from the same MTL counters (frames handed over, and how many of them were incomplete), for video, audio and ANC. `complete` never falls while a receiver runs.
-- `mxl_st2110_gateway_nic_rx_missed_total` was the sum of two different MTL counters. It is now only the packets the NIC dropped because its RX queue was full.
 - IS-04 after a group edit (UI or `PUT /api/v1/groups/{uid}`): every Sender and Receiver of the edited group showed `subscription.active: false` in IS-04 while IS-05 `/active` said `master_enable: true` and the media ran. The rebuild kept `/active` but did not tell the new IS-04 resource. Both nodes were affected; a controller or tally that reads IS-04 saw the ports as not connected until the next activation.
 - About a thousand open HTTP connections that send nothing took `/livez` and `/readyz` away while they stayed open: the process ran with the usual soft limit of 1024 open files, and the HTTP server could not accept the probe. In Kubernetes that restarts a running gateway. The gateway now raises its soft limit to the hard limit at start. It is not a full cure: the HTTP server still has no receive time-out and no connection limit, so with as many idle connections as the hard limit allows the probes stop again (`docs/contract-conformance.md`, MF-HLT-4). Give the container a hard `nofile` limit well above 1024 (the usual defaults are).
 - Clean stop with `MXL_CLEANUP_ON_EXIT=true`: no more warning `mxl_domain_cleanup_skipped` ("no valid domain_def.json") after the domain was removed. The clean-up ran a second time on the directory it had just removed.
-- A request with very deep JSON could end the process. JSON with more than 64 nested arrays or objects is now refused before it is parsed: HTTP 400 on the web API, an invalid configuration file exits 78 as before, a flow or domain definition of another program is ignored like any other invalid file.
 
 ### Added
 
-- Metric `mxl_st2110_gateway_nic_rx_nombuf_total` (per port): RX buffer allocations that failed, the second counter that was part of `nic_rx_missed_total`. `/api/status` shows it as `rx_nombuf` per port.
 - Metric `mxl_st2110_gateway_nic_rx_unknown_stream_packets_total` (per port): UDP packets for a media port that no receiver takes (unknown destination address or port). `/api/status` shows it as `rx_unknown_stream` per port, and the log has one warning `rx_unknown_stream` per minute at most while it rises. Before, such a stream was only visible in the debug log. Needs the new MTL patch `0013-cni-unmatched-udp-counter.patch`; not tested on hardware yet.
 - `/readyz` body: `"nmos_registered"` (only with a registry configured) and the warnings `nmos_registration_lost` / `st2110_nmos_registration_lost`.
 - `docs/contract-conformance.md`: the media function contract, requirement by requirement, with status and evidence.
@@ -27,6 +22,25 @@ All notable changes to this project are documented here. The format follows [Kee
 - An MXL Receiver whose flow is missing retries at least every 2 s (was 5 s). A source that was removed and came back with the same flow id was read again only 4.0–4.6 s after its writer started; now 0.2–0.9 s (mock backend).
 - Release workflow: a version tag is refused **before** the image is built when `CHANGELOG.md` has no section for it, or when `deploy/k8s` or `docker/docker-compose.yaml` name another image tag. Before, a forgotten section was only noticed after the image was pushed, and that tag could not be used again.
 - README: the section about running on the platform has a shorter title; its link anchor is now `#running-on-the-platform`.
+
+## [1.1.5] - 2026-12-28
+
+Corrected receive counters, and very deep JSON is refused. No settings change; dashboards and alerts on the three metrics below may show other values.
+
+### Changed
+
+- `mxl_st2110_gateway_nic_rx_missed_total` is now only the packets the NIC dropped because its RX queue was full. Before, it was the sum of two different MTL counters; the second one has its own metric now, `mxl_st2110_gateway_nic_rx_nombuf_total`.
+- JSON with more than 64 nested arrays or objects is refused: HTTP 400 on the web API, exit 78 for a configuration file. A flow or domain definition of another program is ignored like any other invalid file.
+- The Compose and Kubernetes examples use the `1.1.5` image.
+
+### Fixed
+
+- `mxl_st2110_gateway_rx_frames_total`: `result="incomplete"` counted every incomplete frame twice, and `result="complete"` was too small and could fall. Both are now right for video, audio and ANC, and `complete` never falls while a receiver runs.
+- `mxl_st2110_gateway_mxl_write_errors_total`: an incomplete video frame no longer counts as an MXL write error. With ST 2022-7 and packet loss on both legs, MTL hands such a frame over after the next complete one, when MXL has already marked its grain invalid. Readers see an invalid grain, as before. A complete frame that comes too late is still a write error.
+
+### Added
+
+- Metric `mxl_st2110_gateway_nic_rx_nombuf_total` (per port): RX buffer allocations that failed. `/api/status` shows it as `rx_nombuf` per port.
 
 ## [1.1.4] - 2026-12-04
 
@@ -148,7 +162,7 @@ Interlaced field parity, following the shared convention of the MXL media functi
 
 ### Fixed
 
-- Restored receivers keep the SDP's payload type. After a restart (`node.resume_connections`) the saved activation of an RTP Receiver was restored without its SDP, so the receiver fell back to the essence's configured `payload_type` (audio 97, video 96, ANC 100). MTL drops every packet of another payload type before counting it, so a receiver whose sender uses another one (VideoIPath audio: 98) got 0 packets until a controller activated it again (seen on a test system with 1.0.17 and 1.0.18). The saved `transport_file` is now restored with the activation when it has data; the SDP's format is checked on restore as on a live PATCH. A saved transport file without data is left as it was; MXL Receivers never get one.
+- Restored receivers keep the SDP's payload type. After a restart (`node.resume_connections`) the saved activation of an RTP Receiver was restored without its SDP, so the receiver fell back to the essence's configured `payload_type` (audio 97, video 96, ANC 100). MTL drops every packet of another payload type before counting it, so a receiver whose sender uses another one (VideoIPath audio: 98) got 0 packets until a controller activated it again (seen on test-all with 1.0.17 and 1.0.18). The saved `transport_file` is now restored with the activation when it has data; the SDP's format is checked on restore as on a live PATCH. A saved transport file without data is left as it was; MXL Receivers never get one.
 - Ingest puts the first field on an even grain index whatever the sender's RTP timestamps. It ignored the RFC 4175 F bit: a sender more than half a field off the ST 2059 frame grid (a fixed RTP offset, a device not aligned to 2059, an upstream gateway with an odd output delay) had its first fields written on odd indices, so every MXL reader wove fields of two frames (one-line shift, combing on motion). Now a field whose index parity does not match its F bit is written one grain later (one compare on the lcore; indices stay monotonic). This also covers a sender that stamps both fields alike: the second field goes to `2k + 1` instead of being rejected as not after the last one. The F bit is only trusted while the sender sets it: the shift applies from the first F = 1 of an RX session on and stops after five fields in a row without F = 1, so a sender that never sets F = 1 keeps the indices of its timestamps exactly as in 1.0.18 (no field is lost), and the gateway logs `field_bit_missing` once per RX session after 50 such fields. Interlaced ANC with field bits gets the same shift and guard, so it keeps the index of its video field. With MTL v26.09 a second field that repeats its first field's RTP timestamp is still dropped by MTL itself (it keys frames by timestamp), before the gateway sees it.
 - Interlaced egress groups use an output delay of a whole number of frames. The RTP timestamp is the grain time plus the output delay; an odd number of fields put first fields (F = 0) on odd field slots, so an MXL ingest downstream mis-ordered the fields, and MTL user pacing sent every field one slot after its timestamp. The default is now rounded up to whole frames (1080i50 with a read offset of 2 fields: 62 ms → 80 ms; without a read offset it stays 40 ms; 1080i59.94: 33 366 667 ns). An explicit `output_delay_ns` is counted in fields (rounded to the nearest) and used as exactly that many fields (82 ms → 80 ms at 1080i50); its minimum is checked after that rounding.
 - `missing_data: repeat` on an interlaced essence sends the last whole frame, each field with its own F bit. It repeated one field in both F = 0 and F = 1, which bobbed the frozen picture by one line at the frame rate. With no whole frame in the ring it falls back to the last good field.
@@ -322,7 +336,7 @@ Interlaced field parity, following the shared convention of the MXL media functi
 
 ## [1.0.2] - 2026-10-06
 
-Checked on the platform's hosts (Dell Precision 3930, E810-XXV on vfio-pci, NVM 5.01, DDP 1.3.59.0): with `nic.tx_pacing = tsc` the host whose E810 failed the rate-limiter test starts without `Failed to add lan txq` or a stack dump and is ready; the other host is ready with `auto`. Both run `ptp.mode = external`.
+Checked on the MXL PoC platform's hosts (Dell Precision 3930, E810-XXV on vfio-pci, NVM 5.01, DDP 1.3.59.0): with `nic.tx_pacing = tsc` the host whose E810 failed the rate-limiter test starts without `Failed to add lan txq` or a stack dump and is ready; the other host is ready with `auto`. Both run `ptp.mode = external`.
 
 ### Changed
 
@@ -351,7 +365,7 @@ Checked on the platform's hosts (Dell Precision 3930, E810-XXV on vfio-pci, NVM 
 
 ## [1.0.0] - 2026-10-03
 
-First stable release: SPECIFICATION.md 1.3 — the implementation of Draft 1.2 plus the platform guideline G1–G14. The settings, APIs, metrics and behaviour below are a stable contract; a breaking change needs 2.0.0.
+First stable release: SPECIFICATION.md 1.3 — the implementation of Draft 1.2 plus the MXL PoC platform guideline G1–G14. The settings, APIs, metrics and behaviour below are a stable contract; a breaking change needs 2.0.0.
 
 ### Platform guideline G1–G14
 
