@@ -30,6 +30,8 @@ namespace mxlgw::ops
     {
         bool ready = false;
         bool restartRequired = false;
+        bool timingTrusted = false;
+        std::optional<bool> realtimeActive; // nullopt: no media thread yet
         std::optional<media::BackendStatus> backend;
         std::optional<ClockSample> clock;
         std::vector<group::GroupSnapshot> groups;
