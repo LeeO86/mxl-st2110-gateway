@@ -2,6 +2,36 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/). Metric names and labels (`docs/metrics.md`), the configuration schema (`schema/gateway-config.schema.json`), the environment variables (`docs/configuration.md`, README "Settings"), the REST API (`/api/v1`) and the exit codes are public interfaces: every change to them is listed here, breaking changes bump the schema version or the major version.
 
+## [Unreleased]
+
+### Changes to know before the update
+
+- **Another domain id ends the start.** If the output directory has a `domain_def.json` with another id than the configured one (`MXL_OUTPUT_DOMAIN_ID`, `MXLGW_MXL_DOMAIN_<NAME>_ID` or `mxl.domains[].id`), the gateway stops with exit 78 (`domain_id_mismatch`) and writes nothing. Before, it logged an error and used the id of the file. Without a configured id, or with an id that only comes from `NMOS_SEED`, nothing changes.
+- **`MXL_HISTORY_DURATION_NS` is read now**, as a second name of `MXL_OUTPUT_DOMAIN_HISTORY_DURATION_NS`. A value that was ignored before now works. A value that is not a whole number, or both names with different values, ends the start with exit 78. The history of a domain that already exists does not change (its `options.json` wins).
+- **An empty variable means "not set"** for every setting. Before, an empty value was an error for some settings and cleared the value of the file for others. To clear a value, change the file.
+- **A sender that a controller switched off stays off**, also after the group was disabled and enabled again. The state file has the same format as in 1.1.5. After a downgrade to 1.1.5 the sender stays off as well, but 1.1.5 switches it on when its group is disabled and enabled; a new update takes over what 1.1.5 saved.
+- **Two groups or essences may have the same label.** 1.1.5 and older refuse such a file with exit 78: rename one before a downgrade.
+- **No more moving image tags `1.1` and `1`.** They stay where they are and get no new versions; use the full version or the digest. `latest` still moves.
+
+### Added
+
+- MXL Senders can be switched off and on with IS-05 `master_enable` without a side effect on others. Off: the flow goes from the domain; the ST 2110 receive session and all other senders go on. On: the same flow id is back, usually within 0.6 s. The UI shows "off by NMOS", `/api/v1/status` has `sender_enabled` per ingest essence, the log has `sender_enabled` / `sender_disabled` with the sender and the client address.
+- Metric `mxl_st2110_gateway_sender_enabled{…, sender}`: 1 on, 0 switched off.
+- Metric `mxl_st2110_gateway_input_missing_samples_total{…, input}`: audio samples per channel that an MXL Receiver did not get in time.
+- `/livez` answers 503 with the thread names when a media thread made no progress for 10 s (log `media_thread_stuck`). A missing input, registry or controller never does that.
+- Warning `duplicate_label` in the log, in `/readyz` and in the UI.
+- The image has a list of the third-party software with versions and license texts: `/usr/share/doc/mxl-st2110-gateway/THIRD_PARTY_LICENSES.md`.
+
+### Fixed
+
+- `null` for `mxl_domain_id` or `mxl_flow_id` of an MXL Sender means its own ids, like `auto`; `/active` shows them. Before, `/active` showed `null`.
+- A scheduled activation of an MXL Sender is no longer lost when its group is disabled and enabled before it is due.
+- After a change of a group, IS-04 `subscription.active` of its senders and receivers was `false` until the next activation, although they were enabled.
+
+### Changed
+
+- A release image is only built after all unit and integration tests passed on the tagged commit. Tags that are not `vX.Y.Z` are refused, and the check that a version was not published before no longer passes when the registry cannot be asked.
+
 ## [1.1.5] - 2026-12-28
 
 Corrected receive counters, and very deep JSON is refused. No settings change; dashboards and alerts on the three metrics below may show other values.
