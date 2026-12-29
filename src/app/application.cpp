@@ -20,6 +20,7 @@
 #include "timing/ptp.hpp"
 #include "util/cpuset.hpp"
 #include "util/fs.hpp"
+#include "util/heartbeat.hpp"
 #include "util/logging.hpp"
 #include "util/net.hpp"
 #include "util/strings.hpp"
@@ -51,6 +52,7 @@ namespace mxlgw::app
             {
                 j["receiver_active"] = e.receiverActive;
                 j["sender_active"] = e.senderActive;
+                j["sender_enabled"] = e.senderEnabled;
                 j["frames"] = {{"complete", e.rx.framesComplete}, {"incomplete", e.rx.framesIncomplete}, {"dropped", e.rx.framesDropped + e.framesDropped}};
                 j["packets"] = e.rx.packets;
                 j["wrong_payload_type_dropped"] = e.rx.wrongPayloadType;
@@ -166,6 +168,7 @@ namespace mxlgw::app
                 {
                     d.id = seeded;
                     opts.idNotPersisted = true;
+                    opts.idFromSeed = true;
                 }
             }
             try
@@ -369,6 +372,7 @@ namespace mxlgw::app
             _groups = std::make_unique<group::GroupManager>(cfg.mxlNodeId(), *_backend, *_resolver, _domains, cfg.nic.appCpus);
         }
 
+        warnDuplicateLabels(cfg);
         _router = ops::makeGatewayRouter(*this);
 
         if (_options.withNmos)
@@ -736,6 +740,20 @@ namespace mxlgw::app
                                               {"kind", kind},
                                               {"transport", a.transport},
                                               {"master_enable", a.active.value("master_enable", false)}});
+                if (a.sender)
+                {
+                    bool const on = a.active.value("master_enable", false);
+                    auto const last = _senderEnabled.try_emplace(a.resourceId, a.transport == "mxl" || on).first;
+                    if (last->second != on)
+                    {
+                        last->second = on;
+                        log::info(on ? "sender_enabled" : "sender_disabled", {{"group", group->label},
+                                                                              {"essence_uid", a.essenceUid.toString()},
+                                                                              {"sender_id", a.resourceId.toString()},
+                                                                              {"transport", a.transport},
+                                                                              {"client", a.client.empty() ? "none (default or saved state)" : a.client}});
+                    }
+                }
             });
     }
 
@@ -806,6 +824,7 @@ namespace mxlgw::app
             [this]
             {
                 auto const cfg = _store->snapshot().config;
+                warnDuplicateLabels(cfg);
                 json result;
                 // NMOS first: a new flow UUID must be in the model before the new writer commits (§7.3).
                 if (_node)
@@ -947,6 +966,7 @@ namespace mxlgw::app
                 known = std::move(now);
             }
             refreshDomainUsage();
+            stuckThreads();
             if (_store && _store->changedOnDisk() && !diskBanner)
             {
                 diskBanner = true;
@@ -1241,6 +1261,32 @@ namespace mxlgw::app
         return ops::runPreflight(_store->snapshot().config, env);
     }
 
+    std::vector<std::string> Application::stuckThreads()
+    {
+        // Only while running: at the start and during a stop a thread may take long for good reasons.
+        if (!_started.load() || _stopRequested.load())
+        {
+            return {};
+        }
+        auto const stuck = util::Heartbeat::stuck(std::chrono::seconds(10));
+        for (auto const& name : stuck)
+        {
+            if (_stuckLog.allow(name))
+            {
+                log::error("media_thread_stuck", {{"thread", name}, {"details", "no progress for more than 10 s; /livez answers 503"}});
+            }
+        }
+        return stuck;
+    }
+
+    void Application::warnDuplicateLabels(config::Config const& cfg)
+    {
+        for (auto const& label : config::duplicateLabels(cfg))
+        {
+            log::warn("duplicate_label", {{"label", label}, {"details", "two groups or essences have this label; controllers may mix them up"}});
+        }
+    }
+
     ops::Readiness Application::readiness()
     {
         auto const cfg = _store->snapshot().config;
@@ -1294,6 +1340,10 @@ namespace mxlgw::app
         if (_store->changedOnDisk())
         {
             r.warnings.push_back("config_changed_on_disk");
+        }
+        for (auto const& label : config::duplicateLabels(cfg))
+        {
+            r.warnings.push_back("duplicate_label: " + label);
         }
         return r;
     }

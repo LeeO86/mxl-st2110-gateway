@@ -4,20 +4,38 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
-### Fixed
+### Changes to know before the update
 
-- IS-04 after a group edit (UI or `PUT /api/v1/groups/{uid}`): every Sender and Receiver of the edited group showed `subscription.active: false` in IS-04 while IS-05 `/active` said `master_enable: true` and the media ran. The rebuild kept `/active` but did not tell the new IS-04 resource. Both nodes were affected; a controller or tally that reads IS-04 saw the ports as not connected until the next activation.
-- About a thousand open HTTP connections that send nothing took `/livez` and `/readyz` away while they stayed open: the process ran with the usual soft limit of 1024 open files, and the HTTP server could not accept the probe. In Kubernetes that restarts a running gateway. The gateway now raises its soft limit to the hard limit at start. It is not a full cure: the HTTP server still has no receive time-out and no connection limit, so with as many idle connections as the hard limit allows the probes stop again (`docs/contract-conformance.md`, MF-HLT-4). Give the container a hard `nofile` limit well above 1024 (the usual defaults are).
-- Clean stop with `MXL_CLEANUP_ON_EXIT=true`: no more warning `mxl_domain_cleanup_skipped` ("no valid domain_def.json") after the domain was removed. The clean-up ran a second time on the directory it had just removed.
+- **Another domain id ends the start.** If the output directory has a `domain_def.json` with another id than the configured one (`MXL_OUTPUT_DOMAIN_ID`, `MXLGW_MXL_DOMAIN_<NAME>_ID` or `mxl.domains[].id`), the gateway stops with exit 78 (`domain_id_mismatch`) and writes nothing. Before, it logged an error and used the id of the file. Without a configured id, or with an id that only comes from `NMOS_SEED`, nothing changes.
+- **`MXL_HISTORY_DURATION_NS` is read now**, as a second name of `MXL_OUTPUT_DOMAIN_HISTORY_DURATION_NS`. A value that was ignored before now works. A value that is not a whole number, or both names with different values, ends the start with exit 78. The history of a domain that already exists does not change (its `options.json` wins).
+- **An empty variable means "not set"** for every setting. Before, an empty value was an error for some settings and cleared the value of the file for others. To clear a value, change the file.
+- **A sender that a controller switched off stays off**, also after the group was disabled and enabled again. The state file has the same format as in 1.1.5. After a downgrade to 1.1.5 the sender stays off as well, but 1.1.5 switches it on when its group is disabled and enabled; a new update takes over what 1.1.5 saved.
+- **Two groups or essences may have the same label.** 1.1.5 and older refuse such a file with exit 78: rename one before a downgrade.
+- **No more moving image tags `1.1` and `1`.** They stay where they are and get no new versions; use the full version or the digest. `latest` still moves.
 
 ### Added
 
+- MXL Senders can be switched off and on with IS-05 `master_enable` without a side effect on others. Off: the flow goes from the domain; the ST 2110 receive session and all other senders go on. On: the same flow id is back, usually within 0.6 s. The UI shows "off by NMOS", `/api/v1/status` has `sender_enabled` per ingest essence, the log has `sender_enabled` / `sender_disabled` with the sender and the client address.
+- Metric `mxl_st2110_gateway_sender_enabled{…, sender}`: 1 on, 0 switched off.
+- Metric `mxl_st2110_gateway_input_missing_samples_total{…, input}`: audio samples per channel that an MXL Receiver did not get in time.
+- `/livez` answers 503 with the thread names when a media thread made no progress for 10 s (log `media_thread_stuck`). A missing input, registry or controller never does that.
+- Warning `duplicate_label` in the log, in `/readyz` and in the UI.
+- The image has a list of the third-party software with versions and license texts: `/usr/share/doc/mxl-st2110-gateway/THIRD_PARTY_LICENSES.md`.
 - Metric `mxl_st2110_gateway_nic_rx_unknown_stream_packets_total` (per port): UDP packets for a media port that no receiver takes (unknown destination address or port). `/api/status` shows it as `rx_unknown_stream` per port, and the log has one warning `rx_unknown_stream` per minute at most while it rises. Before, such a stream was only visible in the debug log. Needs the new MTL patch `0013-cni-unmatched-udp-counter.patch`; not tested on hardware yet.
 - `/readyz` body: `"nmos_registered"` (only with a registry configured) and the warnings `nmos_registration_lost` / `st2110_nmos_registration_lost`.
 - `docs/contract-conformance.md`: the media function contract, requirement by requirement, with status and evidence.
 
+### Fixed
+
+- `null` for `mxl_domain_id` or `mxl_flow_id` of an MXL Sender means its own ids, like `auto`; `/active` shows them. Before, `/active` showed `null`.
+- A scheduled activation of an MXL Sender is no longer lost when its group is disabled and enabled before it is due.
+- After a change of a group, IS-04 `subscription.active` of its senders and receivers was `false` until the next activation, although they were enabled.
+- About a thousand open HTTP connections that send nothing took `/livez` and `/readyz` away while they stayed open: the process ran with the usual soft limit of 1024 open files, and the HTTP server could not accept the probe. In Kubernetes that restarts a running gateway. The gateway now raises its soft limit to the hard limit at start. It is not a full cure: the HTTP server still has no receive time-out and no connection limit, so with as many idle connections as the hard limit allows the probes stop again (`docs/contract-conformance.md`, MF-HLT-4). Give the container a hard `nofile` limit well above 1024 (the usual defaults are).
+- Clean stop with `MXL_CLEANUP_ON_EXIT=true`: no more warning `mxl_domain_cleanup_skipped` ("no valid domain_def.json") after the domain was removed. The clean-up ran a second time on the directory it had just removed.
+
 ### Changed
 
+- A release image is only built after all unit and integration tests passed on the tagged commit. Tags that are not `vX.Y.Z` are refused, and the check that a version was not published before no longer passes when the registry cannot be asked.
 - `/readyz` needs each NMOS node with a configured registry to have been registered **once since the start**, no longer at every moment. A registry that is lost later keeps 200 (media goes on, and one registry failure no longer takes the gateway out of service); it shows as `"nmos_registered": false`, a warning in the body, and `mxl_st2110_gateway_nmos_registered` 0. A probe that needs "registered now" must read the body or the metric.
 - An MXL Receiver whose flow is missing retries at least every 2 s (was 5 s). A source that was removed and came back with the same flow id was read again only 4.0–4.6 s after its writer started; now 0.2–0.9 s (mock backend).
 - Release workflow: a version tag is refused **before** the image is built when `CHANGELOG.md` has no section for it, or when `deploy/k8s` or `docker/docker-compose.yaml` name another image tag. Before, a forgotten section was only noticed after the image was pushed, and that tag could not be used again.

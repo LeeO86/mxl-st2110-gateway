@@ -368,13 +368,26 @@ namespace
             : handler(h)
         {}
 
-        void handOver(util::Rational rate, std::uint64_t index, bool complete)
+        /// The first packet of a frame: MTL asks for the buffer it converts into.
+        media::FrameMeta begin(util::Rational rate, std::uint64_t index, std::uint8_t** buffer = nullptr)
         {
             media::FrameMeta meta;
             meta.rtpTimestamp = timing::rtpAt(timing::indexToTimestamp(rate, index), timing::videoClockHz);
             meta.receiveTai = media::hostTaiNs();
+            auto* const data = handler.acquire(meta, meta.tag);
+            REQUIRE(data != nullptr);
+            if (buffer != nullptr)
+            {
+                *buffer = data;
+            }
+            return meta;
+        }
+
+        void handOver(util::Rational rate, std::uint64_t index, bool complete) { finish(begin(rate, index), complete); }
+
+        void finish(media::FrameMeta meta, bool complete)
+        {
             meta.complete = complete;
-            REQUIRE(handler.acquire(meta, meta.tag) != nullptr);
             {
                 std::lock_guard const lock{mutex};
                 ready.push_back(meta);
@@ -1063,6 +1076,60 @@ TEST_CASE("pipeline: an incomplete frame handed over behind its complete success
     CHECK(h.essence(581).writeErrors == 2);
 }
 
+TEST_CASE("pipeline: a sender switched off while the signal stopped in the middle of a frame takes its flow off the disk")
+{
+    nlohmann::json groups = nlohmann::json::array();
+    groups.push_back({{"uid", testutil::uid(590)},
+                      {"label", "CUT"},
+                      {"direction", "ingest"},
+                      {"domain", "main"},
+                      {"video", {videoJson(591, "CUT V", "233.252.0.10", "50/1")}}});
+    std::atomic<ScriptedVideoRx*> session{nullptr};
+    Harness h(groups, [&](std::unique_ptr<media::MediaBackend> inner) { return std::make_unique<ScriptedVideoRxBackend>(std::move(inner), session); });
+    h.groups->setRtpReceiver(uuidOf(591), Harness::rtp("233.252.0.10"));
+    h.groups->setMxlSender(uuidOf(591), {true});
+    REQUIRE(waitFor([&] { return h.essence(591).senderActive && session.load() != nullptr; }, 3s));
+    CHECK(h.essence(591).senderEnabled);
+    auto& rx = *session.load();
+    util::Rational const rate{50, 1};
+    auto const flowId = h.essence(591).flowId;
+    auto const onDisk = [&] { return mxlbridge::flowDirExists(h.main.path, flowId); };
+    REQUIRE(onDisk());
+    auto const k = timing::timestampToIndex(rate, media::hostTaiNs());
+    rx.handOver(rate, k, true);
+    REQUIRE(waitFor([&] { return h.essence(591).grainsWritten == 1; }, 1s));
+
+    std::uint8_t* buffer = nullptr;
+    auto const open = rx.begin(rate, k + 1, &buffer);
+    auto const start = std::chrono::steady_clock::now();
+    h.groups->setMxlSender(uuidOf(591), {false});
+    CHECK(std::chrono::steady_clock::now() - start < 1s);
+    CHECK_FALSE(onDisk());
+    CHECK_FALSE(h.essence(591).senderActive);
+    CHECK_FALSE(h.essence(591).senderEnabled);
+    // MTL still owns the buffer and may write into it.
+    std::memset(buffer, 0x55, 4096);
+
+    SUBCASE("on again before the frame comes back: the flow is back with the signal")
+    {
+        h.groups->setMxlSender(uuidOf(591), {true});
+        rx.finish(open, false);
+        REQUIRE(waitFor([&] { return h.essence(591).senderActive && onDisk(); }, 2s));
+        rx.handOver(rate, timing::timestampToIndex(rate, media::hostTaiNs()), true);
+        CHECK(waitFor([&] { return h.essence(591).grainsWritten == 2; }, 1s));
+        CHECK(h.essence(591).flowId == flowId);
+    }
+    SUBCASE("the frame comes back while the sender is off: still no flow")
+    {
+        rx.finish(open, true);
+        REQUIRE(waitFor([&] { return rx.idle(); }, 1s));
+        std::this_thread::sleep_for(100ms);
+        CHECK_FALSE(onDisk());
+        h.groups->setMxlSender(uuidOf(591), {true});
+        CHECK(onDisk());
+    }
+}
+
 TEST_CASE("pipeline: a video sender that cannot be created is error/egress_sender_failed, not running, and is retried")
 {
     nlohmann::json groups = nlohmann::json::array();
@@ -1195,6 +1262,9 @@ TEST_CASE("pipeline: egress audio sends one block per packet time ahead of its t
     CHECK(delta(603, &group::EssenceSnapshot::grainsRead) > 1800);
     CHECK(delta(603, &group::EssenceSnapshot::readTimeouts) < 40);
     CHECK(delta(604, &group::EssenceSnapshot::readTimeouts) > 1800);
+    // Every block that was given up is 48 samples per channel that a listener misses.
+    CHECK(delta(604, &group::EssenceSnapshot::missingSamples) >= 48 * 1800);
+    CHECK(delta(602, &group::EssenceSnapshot::missingSamples) < 48 * 40);
     CHECK(delta(602, &group::EssenceSnapshot::txDropped) == 0);
     for (auto const* s : {&prompt, &chunked, &late})
     {

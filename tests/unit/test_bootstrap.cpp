@@ -100,23 +100,24 @@ TEST_CASE("bootstrap: creates directory, domain_def.json and options.json on tmp
         CHECK(std::find(r2.warnings.begin(), r2.warnings.end(), "mxl_domain_options_mismatch") != r2.warnings.end());
         CHECK(nlohmann::json::parse(*util::readFile(mxlbridge::optionsPath(d.path)))[mxlbridge::historyDurationOption] == 300'000'000);
     }
-    SUBCASE("config id differs: file wins, id written back (C6)")
+    SUBCASE("another configured id: refused (exit 78), nothing written")
     {
+        auto const before = *util::readFile(mxlbridge::domainDefPath(d.path));
+        std::filesystem::remove(mxlbridge::optionsPath(d.path));
         auto d2 = d;
         d2.id = util::uuidV4();
-        auto const r2 = mxlbridge::bootstrapDomain(d2);
-        CHECK(r2.id == r.id);
-        REQUIRE(r2.writeBackId);
-        CHECK(*r2.writeBackId == r.id);
-        CHECK(r2.warnings.front() == "domain_id_mismatch");
+        CHECK(eventOf(d2) == "domain_id_mismatch");
+        CHECK(*util::readFile(mxlbridge::domainDefPath(d.path)) == before);
+        CHECK_FALSE(std::filesystem::exists(mxlbridge::optionsPath(d.path)));
     }
-    SUBCASE("id from the environment or the seed is never written back, domain_def.json never overwritten")
+    SUBCASE("the id derived from the seed gives way to an existing one, which is never written back or overwritten")
     {
         auto const before = *util::readFile(mxlbridge::domainDefPath(d.path));
         auto d2 = d;
         d2.id = util::uuidV4();
         mxlbridge::BootstrapOptions o;
         o.idNotPersisted = true;
+        o.idFromSeed = true;
         auto const r2 = mxlbridge::bootstrapDomain(d2, o);
         CHECK(r2.id == r.id);
         CHECK_FALSE(r2.writeBackId);

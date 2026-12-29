@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call: # container.yaml, before a release image
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -53,7 +54,7 @@ jobs:
         run: git ls-files '*.cpp' '*.hpp' '*.h' ':!:third_party/*' | xargs clang-format-18 --dry-run --Werror
 
       - name: shellcheck
-        run: shellcheck -x -e SC1091,SC2034 tests/integration/*.sh docker/entrypoint.sh
+        run: shellcheck -x -e SC1091,SC2034 tests/integration/*.sh docker/entrypoint.sh docker/third-party.sh
 
       - name: Grafana dashboard is up to date
         run: python3 monitoring/tools/gen_dashboard.py --check
@@ -174,7 +175,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [smoke, lifecycle, nmos-versions, loopback, late-flow, nmos-testing]
+        test: [smoke, lifecycle, nmos-versions, loopback, late-flow, sender-switch, nmos-testing]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

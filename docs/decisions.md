@@ -13,7 +13,7 @@ Answers to the questions raised while reviewing Draft 1.0 / 1.1. They are folded
 | C3 | BCP-007-03 says reject an inaccessible `mxl_domain_id`; mxl-fabrics-agent `MIRROR_MODE=on-demand` creates the mirror only after activation | Accept the unknown domain, log `mxl_domain_unknown` (rate-limited), wait | Deliberate deviation from BCP-007-03 (R11); the receiver's `mxl_domain_id` constraint is `{}`; BCP-007-03-01 does not exercise it; documented in `docs/conformance.md` |
 | C4 | Fixed 500 ms polling for missing flows | Backoff 500 ms → 2 s (5 s until 1.1.4), ±10 % jitter, while `master_enable` | `util::Backoff`; `mxl_st2110_gateway_mxl_flow_not_found_total` counts attempts |
 | C5 / Q8 | Flow id only from the essence uid kept the id across format changes | Flow id = UUIDv5(essence uid, `"flow:" + canonical format`) | A format edit mints a new flow; NMOS is updated before the new writer commits (§7.3) |
-| C6 | Config id vs. existing `domain_def.json` | `domain_def.json` wins; the adopted id is written back to the config | `domain_id_mismatch` warning, then write-back; skipped when the id comes from the environment |
+| C6 | Config id vs. existing `domain_def.json` | `domain_def.json` wins; the adopted id is written back to the config | Replaced for a configured id by "Domain id mismatch ends the start" (2026-12-29) |
 | C7 | Host MXL root path | `/Volumes/mxl` like the siblings; each container maps it to its own path | Identity always comes from `domain_def.json`, never from a path |
 | Q1 | RTP timestamp of egress essences | Transmit time `T(i) + output_delay` for every essence (lip-sync by the common delay) | Verified in the loopback test: ingest index = source index + 2 grains, A/V misalignment 0 samples |
 | Q2 | Default output delay | Two grains | `output_delay_ns: null` = 2 × cadence; minimum one grain + largest read offset + 2 ms |
@@ -284,6 +284,21 @@ Context: packets for a media port that no receiver takes go to MTL's system queu
 Decision: patch 0013 adds one counter per port in MTL's detection path and `mtl_cni_unmatched_udp()`. The gateway exports it as `mxl_st2110_gateway_nic_rx_unknown_stream_packets_total{port}` and logs `rx_unknown_stream` (warning, at most once per minute per port) while it rises. Without the patch (`MTL_HAS_CNI_UNMATCHED_UDP` undefined) the metric stays 0.
 Consequence: one more MTL patch to carry. Not tested on hardware yet: the lab has no DPDK port; the patch compiles and the gateway side is unit-tested.
 
+### 2026-12-29 — Domain id mismatch ends the start
+- Context: an output directory whose `domain_def.json` has another id than the configured one may belong to another function. The gateway used it with an error in the log, so two functions could write and clean up one domain.
+- Decision: exit 78 (`domain_id_mismatch`) before anything is written. An id that only comes from `node.seed` is a default nobody asked for; there the file still wins (entry of 2026-10-03).
+- Consequence: an installation with a wrong `MXL_OUTPUT_DOMAIN_ID` that started before now stops with a clear reason.
+
+### 2026-12-29 — A switched-off MXL Sender removes its flow
+- Context: IS-05 `master_enable` false must stop the writing. Before, a media thread took part in the switch, null ids showed as null in `/active`, and a disabled group forgot the choice.
+- Decision: the control thread creates and releases writers, outside the lock of the media path. It waits at most 200 ms for a grain MTL still fills, then removes the flow directory itself; MXL releases the memory when the frame ends. `null` for the ids means "auto". The state of the senders of a disabled group is kept.
+- Consequence: the other senders lose nothing. Known limits: MXL creates and deletes flows under one lock per instance, so an egress receiver of the same domain that attaches at that moment waits for it (reading goes on). If the ST 2110 signal stopped in the middle of a frame, a sender that is switched on again gets its flow when the signal returns.
+
+### 2026-12-29 — A label used twice is a warning
+- Context: a duplicate group or essence label refused the whole configuration (exit 78), although ids, not labels, identify everything.
+- Decision: warning `duplicate_label` in the log, `/readyz` and the UI.
+- Consequence: a gateway before this version refuses such a configuration file.
+
 ## Dependencies
 
 | Dependency | Why | License |
@@ -309,7 +324,7 @@ All other dependencies are the pinned ones of §2 (MTL, DPDK, MXL, nmos-cpp and 
 | O-5 | §7.2 gives Senders and Receivers of an essence the same group-hint role, which IS-04-01 rejects. Which role naming does the owner prefer for Receivers? | Resolved 2026-10-03 by the two NMOS nodes: each device holds either the Receiver or the Sender of an essence, so both use `<group>:<Role> <n>` |
 | O-6 | Should the ST 2110 node register with the MXL node's registry when no ST 2110 registry is configured? | No: it runs peer to peer unless `node.st2110.registry` is set (the platform forbids ST 2110 resources in the MXL registry) |
 | O-7 | G5 says "default the first non-loopback IPv4"; on Kubernetes nodes the first interface is often a CNI bridge | Default-route interface first, then the first non-loopback, non-link-local address |
-| O-8 | Is a domain id mismatch (G2 "log an error") fatal? | Not fatal: error logged, `domain_def.json` kept and its id used |
+| O-8 | Is a domain id mismatch (G2 "log an error") fatal? | Yes for a configured id since 2026-12-29 (exit 78); not for the id derived from the seed |
 | O-9 | Should `MXL_CLEANUP_ON_EXIT` also apply to `/api/restart` and import restarts? | No: only SIGTERM/SIGINT |
 | O-10 | Can DPDK run as uid 1000 (VFIO device ownership from the security context, memlock without `CAP_IPC_LOCK`)? Untested without hardware | Examples run the gateway as `0:1000` |
 | O-11 | Should `_ns` metric names move to base units before the v1.0 contract (O-3)? | Kept; a rename would be a 2.0 change |

@@ -133,6 +133,9 @@ namespace mxlgw::ops
                 {
                     out.gauge("mxl_st2110_gateway_ingest_origin_age_ns", "now_tai - origin time of the last frame", l, static_cast<double>(*e.originAgeNs));
                 }
+                out.gauge("mxl_st2110_gateway_sender_enabled",
+                          "1 when the MXL Sender is switched on (IS-05 master_enable), 0 when a controller switched it off", with(l, "sender", e.label),
+                          e.senderEnabled ? 1 : 0);
                 out.counter("mxl_st2110_gateway_mxl_grains_written_total", "MXL grains committed", l, d(e.grainsWritten));
                 out.counter("mxl_st2110_gateway_mxl_samples_written_total", "MXL audio samples committed", l, d(e.samplesWritten));
                 out.counter("mxl_st2110_gateway_mxl_write_errors_total", "MXL writes rejected", l, d(e.writeErrors));
@@ -165,6 +168,12 @@ namespace mxlgw::ops
             out.counter("mxl_st2110_gateway_mxl_grains_read_total", "MXL grains (or audio blocks) read", l, d(e.grainsRead));
             out.counter("mxl_st2110_gateway_mxl_read_timeouts_total", "Grains/blocks with no data by their deadline", l, d(e.readTimeouts));
             out.counter("mxl_st2110_gateway_mxl_late_reads_total", "Data that arrived after its deadline and was skipped", l, d(e.lateReads));
+            if (e.type == config::EssenceType::Audio)
+            {
+                out.counter("mxl_st2110_gateway_input_missing_samples_total",
+                            "Audio samples per channel that were not in the MXL flow in time or were skipped (sent as silence or not at all)",
+                            with(l, "input", e.label), d(e.missingSamples));
+            }
             out.counter("mxl_st2110_gateway_mxl_grains_invalid_total", "Grains read with MXL_GRAIN_FLAG_INVALID", l, d(e.grainsInvalid));
             out.counter("mxl_st2110_gateway_mxl_grains_short_total",
                         "Video grains smaller than the essence format needs (egress: replaced, never read; ingest: not written)", l, d(e.grainsShort));

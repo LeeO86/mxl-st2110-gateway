@@ -51,6 +51,9 @@ namespace mxlgw::mxlbridge
     {
         /// The domain id is set by an environment variable or derived from node.seed: never written back (§9.1, §7.3).
         bool idNotPersisted = false;
+        /// The id is the default derived from node.seed: an existing domain_def.json with another id is taken as it is.
+        /// Any other id was configured, and another one in the directory ends the start (exit 78).
+        bool idFromSeed = false;
         /// Root filesystem used for the "not the container root" test.
         std::string rootPath = "/";
     };

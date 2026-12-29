@@ -48,7 +48,7 @@ ENV = {
     "mxl.cleanup_on_exit": ["MXL_CLEANUP_ON_EXIT", "MXLGW_MXL_CLEANUP_ON_EXIT"],
     "mxl.domains[].path": ["MXL_OUTPUT_DOMAIN_DIR (first domain)", "MXLGW_MXL_DOMAIN_<NAME>_PATH"],
     "mxl.domains[].id": ["MXL_OUTPUT_DOMAIN_ID (first domain)", "MXLGW_MXL_DOMAIN_<NAME>_ID"],
-    "mxl.domains[].history_duration_ns": ["MXL_OUTPUT_DOMAIN_HISTORY_DURATION_NS (first domain)", "MXLGW_MXL_DOMAIN_<NAME>_HISTORY_DURATION_NS"],
+    "mxl.domains[].history_duration_ns": ["MXL_OUTPUT_DOMAIN_HISTORY_DURATION_NS (first domain)", "MXL_HISTORY_DURATION_NS (first domain)", "MXLGW_MXL_DOMAIN_<NAME>_HISTORY_DURATION_NS"],
 }
 NAMED_TYPES = {
     "uuid": "UUID",
@@ -226,7 +226,7 @@ def render_docs(schema):
         "**Precedence: environment variable > file > default** for every scalar setting of `node`, `nic`, `ptp` and `mxl`",
         "(§9.1). Values are parsed by type (integers, `true`/`false`, comma lists, JSON objects, `null`); an invalid value is",
         "a configuration error naming the variable. A setting has one canonical variable (the platform's standard name where",
-        "one exists) and may have aliases; setting two of them to different values is a configuration error. Unknown",
+        "one exists) and may have aliases; setting two of them to different values is a configuration error; an empty value counts as not set. Unknown",
         "variables are ignored. Settings taken from the environment are read-only in the admin UI, rejected by `/api` and",
         "never written into the file. Groups and essences live in the file only. `MXLGW_LOG_FORMAT=text` switches the log",
         "output from JSON lines to text.",

@@ -61,6 +61,7 @@ namespace mxlgw::nmosnode
         std::string transport; // "rtp" | "mxl"
         nlohmann::json active; // IS-05 /active endpoint (master_enable, transport_params, ...)
         std::string note;      // why a restored activation came up disabled (essence state reason), else empty
+        std::string client;    // senders: address of the client of the last request for it, empty for a default or restored state
     };
 
     /// Result of the MXL flow format check at staging (§6.4): empty = acceptable.

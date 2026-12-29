@@ -1,6 +1,6 @@
 # Third-party notices
 
-`mxl-st2110-gateway` is licensed under the MIT license (`LICENSE`). The container image and the source tree contain or link the following third-party components. Versions are pinned in `docker/Dockerfile` (mirrored in `.github/workflows/ci.yaml`). The full license texts ship with each component's sources; the image keeps them under `/usr/share/doc` where the Ubuntu packages install them.
+`mxl-st2110-gateway` is licensed under the MIT license (`LICENSE`). The container image and the source tree contain or link the following third-party components. Versions are pinned in `docker/Dockerfile` (mirrored in `.github/workflows/ci.yaml`). The image has a list with the exact versions (`THIRD_PARTY_LICENSES.md`, made by `docker/third-party.sh` during the build) and the license texts in `/usr/share/doc/mxl-st2110-gateway/`; the texts of the Ubuntu packages are in `/usr/share/doc/<package>/copyright`.
 
 ## Linked into the gateway binary or shipped in the image
 
@@ -9,7 +9,7 @@
 | [Intel Media Transport Library (MTL)](https://github.com/OpenVisualCloud/Media-Transport-Library) | v26.09 + `patches/mtl/*` | BSD-3-Clause | ST 2110 sessions, built-in PTP |
 | [DPDK](https://www.dpdk.org/) | 26.07 + MTL's DPDK patches | BSD-3-Clause (user-space libraries and PMDs; no kernel modules are shipped) | NIC access |
 | [MXL SDK](https://github.com/dmf-mxl/mxl) | v1.1.0, Fabrics OFF | Apache-2.0 | MXL domains, flows, `mxl-info`, `mxl-data-probe` |
-| MXL build dependencies via vcpkg (statically linked into `libmxl`): spdlog, fmt, picojson, stduuid, Microsoft GSL, ada-url, CLI11, libuuid, PcapPlusPlus, libpcap | MXL's vcpkg baseline | MIT (spdlog, fmt, GSL, stduuid, CLI11), BSD-2-Clause (picojson), Apache-2.0 / MIT (ada), BSD-3-Clause (libuuid, libpcap), Unlicense (PcapPlusPlus) | MXL internals and tools |
+| MXL build dependencies via vcpkg (statically linked into `libmxl`): spdlog, fmt, picojson, stduuid, Microsoft GSL, ada-url, CLI11, libuuid, PcapPlusPlus, libpcap | MXL's vcpkg baseline | MIT (spdlog, fmt, GSL, stduuid), BSD-2-Clause (picojson), Apache-2.0 / MIT (ada), BSD-3-Clause (CLI11, libuuid, libpcap), Unlicense (PcapPlusPlus) | MXL internals and tools |
 | [Sony nmos-cpp](https://github.com/sony/nmos-cpp) | `fe303849527394b03bdedc8f161f377fe458bb62` | Apache-2.0 | IS-04 / IS-05 node, BCP-007-03 MXL transport |
 | nmos-cpp bundled: json-schema-validator (pboettch), jwt-cpp, mdns (Apple mDNSResponder client shim) | as bundled at the nmos-cpp pin | MIT, MIT, Apache-2.0 | schema validation, IS-10 support code, DNS-SD |
 | [C++ REST SDK (cpprestsdk)](https://github.com/microsoft/cpprestsdk) | Ubuntu 24.04 `libcpprest2.10` | MIT | HTTP server/client for nmos-cpp |

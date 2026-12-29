@@ -16,6 +16,7 @@
 #include "timing/rtpclock.hpp"
 #include "util/backoff.hpp"
 #include "util/cpuset.hpp"
+#include "util/heartbeat.hpp"
 #include "util/threading.hpp"
 
 namespace mxlgw::group
@@ -127,6 +128,7 @@ namespace mxlgw::group
         // counters
         std::atomic<std::uint64_t> grainsRead{0};
         std::atomic<std::uint64_t> readTimeouts{0};
+        std::atomic<std::uint64_t> missingSamples{0};
         std::atomic<std::uint64_t> lateReads{0};
         std::atomic<std::uint64_t> grainsInvalid{0};
         std::atomic<std::uint64_t> grainsShort{0};
@@ -873,6 +875,10 @@ namespace mxlgw::group
             {
                 e.txDropped.fetch_add(static_cast<std::uint64_t>(first - *e.nextBlock), std::memory_order_relaxed);
             }
+            if (e.samples)
+            {
+                e.missingSamples.fetch_add(static_cast<std::uint64_t>((first - *e.nextBlock) * n), std::memory_order_relaxed);
+            }
             e.nextBlock = first;
         }
         bool any = false;
@@ -912,6 +918,10 @@ namespace mxlgw::group
                         e.nextAttempt = 0;
                         break;
                     default: e.readTimeouts.fetch_add(1, std::memory_order_relaxed); break;
+                }
+                if (!good)
+                {
+                    e.missingSamples.fetch_add(static_cast<std::uint64_t>(n), std::memory_order_relaxed);
                 }
                 if (e.samples)
                 {
@@ -1021,6 +1031,7 @@ namespace mxlgw::group
             }
             s.grainsRead = e->grainsRead.load(std::memory_order_relaxed);
             s.readTimeouts = e->readTimeouts.load(std::memory_order_relaxed);
+            s.missingSamples = e->missingSamples.load(std::memory_order_relaxed);
             s.lateReads = e->lateReads.load(std::memory_order_relaxed);
             s.grainsInvalid = e->grainsInvalid.load(std::memory_order_relaxed);
             s.grainsShort = e->grainsShort.load(std::memory_order_relaxed);
@@ -1079,11 +1090,13 @@ namespace mxlgw::group
         // Audio-only group: the audio worker does everything; this one only waits for the stop.
         bool const grains = std::any_of(_essences.begin(), _essences.end(), [](auto const& e) { return !e->isAudio(); });
 
+        util::Heartbeat alive{"egress " + _spec.group.label};
         std::uint64_t seenGeneration = ~std::uint64_t{0};
         auto lastPublish = steadyNs();
         auto i = timing::timestampToIndex(_rate, media::hostTaiNs());
         while (true)
         {
+            alive.beat();
             {
                 std::unique_lock lock{_mailbox->mutex};
                 if (_mailbox->stop)
@@ -1181,8 +1194,10 @@ namespace mxlgw::group
         std::uint64_t seenGeneration = ~std::uint64_t{0};
         std::int64_t lastReconcile = 0;
         auto lastPublish = steadyNs();
+        util::Heartbeat alive{"egress audio " + _spec.group.label};
         while (!_mailbox->stop.load())
         {
+            alive.beat();
             auto const steady = steadyNs();
             // Target changes, resolver results and retry timers (checked once per grain period).
             if (auto const generation = _mailbox->generation.load(); generation != seenGeneration || steady - lastReconcile >= _cadenceNs)
