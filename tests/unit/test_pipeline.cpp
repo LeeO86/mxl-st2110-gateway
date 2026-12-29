@@ -33,6 +33,7 @@
 #include "mxlbridge/reader.hpp"
 #include "mxlbridge/writer.hpp"
 #include "timing/rtpclock.hpp"
+#include "util/heartbeat.hpp"
 #include "util/threading.hpp"
 
 using namespace mxlgw;
@@ -440,6 +441,70 @@ namespace
         std::unique_ptr<media::VideoTxSession> createVideoTx(media::VideoTxParams const& p) override { return inner->createVideoTx(p); }
         std::unique_ptr<media::AudioRxSession> createAudioRx(media::AudioParams const& p) override { return inner->createAudioRx(p); }
         std::unique_ptr<media::AudioTxSession> createAudioTx(media::AudioParams const& p) override { return inner->createAudioTx(p); }
+        std::unique_ptr<media::AncRxSession> createAncRx(media::AncParams const& p) override { return inner->createAncRx(p); }
+        std::unique_ptr<media::AncTxSession> createAncTx(media::AncParams const& p) override { return inner->createAncTx(p); }
+    };
+
+    /// Every session call of video and audio takes a second, like MTL while it waits for the ARP answer of a destination.
+    struct SlowBackend final : media::MediaBackend
+    {
+        static constexpr auto delay = 1000ms;
+
+        struct Tx final : media::VideoTxSession
+        {
+            std::unique_ptr<media::VideoTxSession> inner;
+            std::atomic<int>& calls;
+            Tx(std::unique_ptr<media::VideoTxSession> session, std::atomic<int>& c)
+                : inner(std::move(session))
+                , calls(c)
+            {}
+            ~Tx() override
+            {
+                std::this_thread::sleep_for(delay);
+                ++calls;
+            }
+            bool send(std::uint8_t const* v210, std::int64_t tai, bool second, std::chrono::nanoseconds timeout) override
+            {
+                return inner->send(v210, tai, second, timeout);
+            }
+            bool updateDestination(std::vector<media::LegAddress> const& legs) override
+            {
+                std::this_thread::sleep_for(delay);
+                ++calls;
+                return inner->updateDestination(legs);
+            }
+            media::SessionStats stats() const override { return inner->stats(); }
+        };
+
+        std::unique_ptr<media::MediaBackend> inner;
+        std::atomic<int>& calls; // finished slow calls
+
+        SlowBackend(std::unique_ptr<media::MediaBackend> backend, std::atomic<int>& c)
+            : inner(std::move(backend))
+            , calls(c)
+        {}
+
+        template <typename T>
+        T slow(T session)
+        {
+            std::this_thread::sleep_for(delay);
+            ++calls;
+            return session;
+        }
+
+        std::string name() const override { return inner->name(); }
+        std::int64_t ptpTimeNs() const override { return inner->ptpTimeNs(); }
+        media::BackendStatus status() const override { return inner->status(); }
+        std::unique_ptr<media::VideoRxSession> createVideoRx(media::VideoRxParams const& p, media::VideoRxHandler& h) override
+        {
+            return slow(inner->createVideoRx(p, h));
+        }
+        std::unique_ptr<media::VideoTxSession> createVideoTx(media::VideoTxParams const& p) override
+        {
+            return slow(std::make_unique<Tx>(inner->createVideoTx(p), calls));
+        }
+        std::unique_ptr<media::AudioRxSession> createAudioRx(media::AudioParams const& p) override { return slow(inner->createAudioRx(p)); }
+        std::unique_ptr<media::AudioTxSession> createAudioTx(media::AudioParams const& p) override { return slow(inner->createAudioTx(p)); }
         std::unique_ptr<media::AncRxSession> createAncRx(media::AncParams const& p) override { return inner->createAncRx(p); }
         std::unique_ptr<media::AncTxSession> createAncTx(media::AncParams const& p) override { return inner->createAncTx(p); }
     };
@@ -1137,6 +1202,49 @@ TEST_CASE("pipeline: a sender switched off while the signal stopped in the middl
         h.groups->setMxlSender(uuidOf(591), {true});
         CHECK(onDisk());
     }
+}
+
+TEST_CASE("pipeline: a session call that takes long is not a stuck thread (/livez)")
+{
+    nlohmann::json groups = nlohmann::json::array();
+    groups.push_back({{"uid", testutil::uid(530)},
+                      {"label", "SLOW TX"},
+                      {"direction", "egress"},
+                      {"domain", "main"},
+                      {"video", {videoJson(531, "SLOW TX V", "239.30.0.6")}},
+                      {"audio", {audioJson(532, "SLOW TX A", "239.30.0.7")}}});
+    groups.push_back({{"uid", testutil::uid(540)},
+                      {"label", "SLOW RX"},
+                      {"direction", "ingest"},
+                      {"domain", "main"},
+                      {"video", {videoJson(541, "SLOW RX V", "239.30.0.8")}}});
+    std::atomic<int> calls{0};
+    Harness h(groups, [&](std::unique_ptr<media::MediaBackend> inner) { return std::make_unique<SlowBackend>(std::move(inner), calls); });
+
+    // Every 20 ms until `n` slow calls are done: no thread may be without a beat for longer than half a call.
+    auto const neverStuck = [&](int n)
+    {
+        return waitFor(
+            [&]
+            {
+                auto const stuck = util::Heartbeat::stuck(SlowBackend::delay / 2);
+                CHECK_MESSAGE(stuck.empty(), (stuck.empty() ? std::string() : stuck.front()));
+                return calls >= n;
+            },
+            10s);
+    };
+    // The workers create the senders themselves; the control thread creates the receiver.
+    h.groups->setRtpSender(uuidOf(531), Harness::rtp("239.30.0.6"));
+    h.groups->setRtpSender(uuidOf(532), Harness::rtp("239.30.0.7"));
+    REQUIRE(neverStuck(2));
+    std::thread control([&] { h.groups->setRtpReceiver(uuidOf(541), Harness::rtp("239.30.0.8")); });
+    CHECK(neverStuck(3));
+    control.join();
+    // Another destination, then the end of the session.
+    h.groups->setRtpSender(uuidOf(531), Harness::rtp("239.30.0.9"));
+    CHECK(neverStuck(4));
+    h.groups->setRtpSender(uuidOf(531), {false, {}});
+    CHECK(neverStuck(5));
 }
 
 TEST_CASE("pipeline: a video sender that cannot be created is error/egress_sender_failed, not running, and is retried")

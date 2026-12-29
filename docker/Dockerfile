@@ -225,7 +225,7 @@ LABEL org.opencontainers.image.title="mxl-st2110-gateway" \
       org.opencontainers.image.source="https://github.com/LeeO86/mxl-st2110-gateway" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.version="${MXLGW_VERSION}" \
-      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.licenses="MIT AND LicenseRef-Intel-ice-DDP" \
       io.dmf.mxl.revision="${MXL_REVISION}" \
       io.github.mxlgw.mtl="${MTL_REF}" io.github.mxlgw.dpdk="${DPDK_VER}" \
       io.github.mxlgw.mxl="${MXL_REF}" io.github.mxlgw.nmos-cpp="${NMOS_CPP_REF}"

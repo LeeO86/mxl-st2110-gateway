@@ -931,8 +931,8 @@ namespace mxlgw::group
         // microseconds, but at equal priority it waited for a whole video frame (SCHED_FIFO does not
         // preempt), up to the 3-6 ms the video egress takes every 20 ms on the shared app CPUs.
         util::tryRealtime(_spec.type == config::EssenceType::Audio ? 30 : 10);
+        std::unique_lock lock{_mutex}; // before the heartbeat: the control thread may already create a session under it
         util::Heartbeat alive{"ingest " + _spec.group.label + " / " + _label};
-        std::unique_lock lock{_mutex};
         auto lastState = steadyNs();
         while (!_stop)
         {
@@ -942,6 +942,8 @@ namespace mxlgw::group
             auto* anc = _ancRx.get();
             if (_quiesce > 0 || (video == nullptr && audio == nullptr && anc == nullptr))
             {
+                // Parked: wait_for() returns only with _mutex, which the control thread holds during a session call.
+                util::Heartbeat::Pause const pause;
                 _cv.wait_for(lock, std::chrono::milliseconds(200));
                 continue;
             }

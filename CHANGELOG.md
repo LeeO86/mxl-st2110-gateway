@@ -6,8 +6,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changes to know before the update
 
-- **Another domain id ends the start.** If the output directory has a `domain_def.json` with another id than the configured one (`MXL_OUTPUT_DOMAIN_ID`, `MXLGW_MXL_DOMAIN_<NAME>_ID` or `mxl.domains[].id`), the gateway stops with exit 78 (`domain_id_mismatch`) and writes nothing. Before, it logged an error and used the id of the file. Without a configured id, or with an id that only comes from `NMOS_SEED`, nothing changes.
-- **`MXL_HISTORY_DURATION_NS` is read now**, as a second name of `MXL_OUTPUT_DOMAIN_HISTORY_DURATION_NS`. A value that was ignored before now works. A value that is not a whole number, or both names with different values, ends the start with exit 78. The history of a domain that already exists does not change (its `options.json` wins).
+- **Another domain id ends the start.** If the output directory has a `domain_def.json` with another id than the configured one (`MXL_OUTPUT_DOMAIN_ID`, `MXLGW_MXL_DOMAIN_<NAME>_ID` or `mxl.domains[].id`), the gateway stops with exit 78 (`domain_id_mismatch`) and writes nothing. Before, it logged an error and used the id of the file. Without a configured id, or with an id that only comes from `NMOS_SEED`, nothing changes. Before the update, look for `domain_id_mismatch` in the log of 1.1.5. Validating, saving or importing a configuration with such an id is refused with the reason.
+- **`MXL_HISTORY_DURATION_NS` is read now**, as a second name of `MXL_OUTPUT_DOMAIN_HISTORY_DURATION_NS`. A value that was ignored before now works. A value that is not a whole number, a value below 1000000 (1 ms, also 0), or both names with different values, ends the start with exit 78. The history of a domain that already exists does not change (its `options.json` wins).
 - **An empty variable means "not set"** for every setting. Before, an empty value was an error for some settings and cleared the value of the file for others. To clear a value, change the file.
 - **A sender that a controller switched off stays off**, also after the group was disabled and enabled again. The state file has the same format as in 1.1.5. After a downgrade to 1.1.5 the sender stays off as well, but 1.1.5 switches it on when its group is disabled and enabled; a new update takes over what 1.1.5 saved.
 - **Two groups or essences may have the same label.** 1.1.5 and older refuse such a file with exit 78: rename one before a downgrade.
@@ -20,21 +20,20 @@ All notable changes to this project are documented here. The format follows [Kee
 - MXL Senders can be switched off and on with IS-05 `master_enable` without a side effect on others. Off: the flow goes from the domain; the ST 2110 receive session and all other senders go on. On: the same flow id is back, usually within 0.6 s. The UI shows "off by NMOS", `/api/v1/status` has `sender_enabled` per ingest essence, the log has `sender_enabled` / `sender_disabled` with the sender and the client address.
 - Metric `mxl_st2110_gateway_sender_enabled{…, sender}`: 1 on, 0 switched off.
 - Metric `mxl_st2110_gateway_input_missing_samples_total{…, input}`: audio samples per channel that an MXL Receiver did not get in time.
-- `/livez` answers 503 with the thread names when a media thread made no progress for 10 s (log `media_thread_stuck`). A missing input, registry or controller never does that.
+- `/livez` answers 503 with the thread names when a media thread made no progress for 10 s (log `media_thread_stuck`). A missing input, registry or controller never does that, and neither does a unicast destination that does not answer.
 - Metrics `mxl_st2110_gateway_ingest_video_commit_age_seconds` (histogram) and `mxl_st2110_gateway_ingest_video_commit_age_max_seconds`: how old a picture is when it becomes readable in MXL.
 - Metrics `mxl_st2110_gateway_tx_leg_packets_total` and `mxl_st2110_gateway_tx_leg_bytes_total`: what went out on each ST 2022-7 leg. `/api/v1/status` has them as `legs` per egress essence.
 - Metric `mxl_st2110_gateway_timing_trusted`: 1 when the kernel's TAI offset is right (37 s).
 - Metric `mxl_st2110_gateway_realtime_active`: 0 when the system refused the real-time priority of a media thread; the log says it once (`realtime_refused`).
 - `docs/acceptance.md`: how to test the E810 without root.
 - Warning `duplicate_label` in the log, in `/readyz` and in the UI.
-- The image has a list of the third-party software with versions and license texts: `/usr/share/doc/mxl-st2110-gateway/THIRD_PARTY_LICENSES.md`.
+- The image has a list of the third-party software with versions and license texts: `/usr/share/doc/mxl-st2110-gateway/THIRD_PARTY_LICENSES.md`. The label `org.opencontainers.image.licenses` is now `MIT AND LicenseRef-Intel-ice-DDP`, because Intel's firmware package for the E810 has its own licence.
 
 ### Fixed
 
 - `null` for `mxl_domain_id` or `mxl_flow_id` of an MXL Sender means its own ids, like `auto`; `/active` shows them. Before, `/active` showed `null`.
 - A scheduled activation of an MXL Sender is no longer lost when its group is disabled and enabled before it is due.
 - After a change of a group, IS-04 `subscription.active` of its senders and receivers was `false` until the next activation, although they were enabled.
-
 - A configuration change on a full disk answers HTTP 507 (was 501), and nothing changes. Another system error answers 500 with the reason.
 - `mxl_st2110_gateway_mxl_write_errors_total` counts an incomplete video frame again when it has the same timestamp as the last written one. Only MTL's late hand-over, exactly one frame behind, is not a write error.
 
@@ -181,7 +180,7 @@ Interlaced field parity, following the shared convention of the MXL media functi
 
 ### Fixed
 
-- Restored receivers keep the SDP's payload type. After a restart (`node.resume_connections`) the saved activation of an RTP Receiver was restored without its SDP, so the receiver fell back to the essence's configured `payload_type` (audio 97, video 96, ANC 100). MTL drops every packet of another payload type before counting it, so a receiver whose sender uses another one (VideoIPath audio: 98) got 0 packets until a controller activated it again (seen on test-all with 1.0.17 and 1.0.18). The saved `transport_file` is now restored with the activation when it has data; the SDP's format is checked on restore as on a live PATCH. A saved transport file without data is left as it was; MXL Receivers never get one.
+- Restored receivers keep the SDP's payload type. After a restart (`node.resume_connections`) the saved activation of an RTP Receiver was restored without its SDP, so the receiver fell back to the essence's configured `payload_type` (audio 97, video 96, ANC 100). MTL drops every packet of another payload type before counting it, so a receiver whose sender uses another one (VideoIPath audio: 98) got 0 packets until a controller activated it again (seen on a test system with 1.0.17 and 1.0.18). The saved `transport_file` is now restored with the activation when it has data; the SDP's format is checked on restore as on a live PATCH. A saved transport file without data is left as it was; MXL Receivers never get one.
 - Ingest puts the first field on an even grain index whatever the sender's RTP timestamps. It ignored the RFC 4175 F bit: a sender more than half a field off the ST 2059 frame grid (a fixed RTP offset, a device not aligned to 2059, an upstream gateway with an odd output delay) had its first fields written on odd indices, so every MXL reader wove fields of two frames (one-line shift, combing on motion). Now a field whose index parity does not match its F bit is written one grain later (one compare on the lcore; indices stay monotonic). This also covers a sender that stamps both fields alike: the second field goes to `2k + 1` instead of being rejected as not after the last one. The F bit is only trusted while the sender sets it: the shift applies from the first F = 1 of an RX session on and stops after five fields in a row without F = 1, so a sender that never sets F = 1 keeps the indices of its timestamps exactly as in 1.0.18 (no field is lost), and the gateway logs `field_bit_missing` once per RX session after 50 such fields. Interlaced ANC with field bits gets the same shift and guard, so it keeps the index of its video field. With MTL v26.09 a second field that repeats its first field's RTP timestamp is still dropped by MTL itself (it keys frames by timestamp), before the gateway sees it.
 - Interlaced egress groups use an output delay of a whole number of frames. The RTP timestamp is the grain time plus the output delay; an odd number of fields put first fields (F = 0) on odd field slots, so an MXL ingest downstream mis-ordered the fields, and MTL user pacing sent every field one slot after its timestamp. The default is now rounded up to whole frames (1080i50 with a read offset of 2 fields: 62 ms → 80 ms; without a read offset it stays 40 ms; 1080i59.94: 33 366 667 ns). An explicit `output_delay_ns` is counted in fields (rounded to the nearest) and used as exactly that many fields (82 ms → 80 ms at 1080i50); its minimum is checked after that rounding.
 - `missing_data: repeat` on an interlaced essence sends the last whole frame, each field with its own F bit. It repeated one field in both F = 0 and F = 1, which bobbed the frozen picture by one line at the frame rate. With no whole frame in the ring it falls back to the last good field.
@@ -355,7 +354,7 @@ Interlaced field parity, following the shared convention of the MXL media functi
 
 ## [1.0.2] - 2026-10-06
 
-Checked on the MXL PoC platform's hosts (Dell Precision 3930, E810-XXV on vfio-pci, NVM 5.01, DDP 1.3.59.0): with `nic.tx_pacing = tsc` the host whose E810 failed the rate-limiter test starts without `Failed to add lan txq` or a stack dump and is ready; the other host is ready with `auto`. Both run `ptp.mode = external`.
+Checked on the platform's hosts (Dell Precision 3930, E810-XXV on vfio-pci, NVM 5.01, DDP 1.3.59.0): with `nic.tx_pacing = tsc` the host whose E810 failed the rate-limiter test starts without `Failed to add lan txq` or a stack dump and is ready; the other host is ready with `auto`. Both run `ptp.mode = external`.
 
 ### Changed
 
@@ -384,7 +383,7 @@ Checked on the MXL PoC platform's hosts (Dell Precision 3930, E810-XXV on vfio-p
 
 ## [1.0.0] - 2026-10-03
 
-First stable release: SPECIFICATION.md 1.3 — the implementation of Draft 1.2 plus the MXL PoC platform guideline G1–G14. The settings, APIs, metrics and behaviour below are a stable contract; a breaking change needs 2.0.0.
+First stable release: SPECIFICATION.md 1.3 — the implementation of Draft 1.2 plus the platform guideline G1–G14. The settings, APIs, metrics and behaviour below are a stable contract; a breaking change needs 2.0.0.
 
 ### Platform guideline G1–G14
 
