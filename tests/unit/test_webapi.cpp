@@ -61,9 +61,11 @@ namespace
         std::string metrics() override { return "mxl_st2110_gateway_ready 0\n"; }
         std::string_view adminHtml() const override { return "<!DOCTYPE html><title>ui</title>"; }
         void requestRestart() override { ++restarts; }
+        std::vector<std::string> stuckThreads() override { return stuck; }
 
         int applied = 0;
         int restarts = 0;
+        std::vector<std::string> stuck;
 
     private:
         config::ConfigStore _store;
@@ -136,6 +138,16 @@ TEST_CASE("health endpoints and the embedded UI")
     nmos.method = "GET";
     nmos.path = "/x-nmos/node/v1.3/self";
     CHECK_FALSE(api.router.dispatch(nmos).has_value()); // left to nmos-cpp
+}
+
+TEST_CASE("/livez answers 503 and names the media thread that does not move any more")
+{
+    Api api;
+    CHECK(api.call("GET", "/livez").status == 200);
+    api.services->stuck = {"ingest CAM 1 / CAM 1 V"};
+    auto const r = api.call("GET", "/livez");
+    CHECK(r.status == 503);
+    CHECK(Api::body(r)["threads"][0] == "ingest CAM 1 / CAM 1 V");
 }
 
 TEST_CASE("PUT /api/config requires If-Match and returns ETags (§11.3)")
@@ -243,7 +255,11 @@ TEST_CASE("group create, edit, duplicate and delete apply live (§9.3)")
     CHECK(Api::body(invalid)["details"].size() == 3); // label, domain, counts/video
 
     auto const dup = api.call("POST", "/api/groups", json{{"label", "CAM 1"}, {"domain", "main"}}.dump());
-    CHECK(dup.status == 400); // duplicate group label
+    CHECK(dup.status == 201); // the same label twice is allowed, the gateway warns about it
+    auto const twice = config::duplicateLabels(api.services->store().snapshot().config);
+    CHECK(std::find(twice.begin(), twice.end(), "CAM 1") != twice.end());
+    CHECK(std::find(twice.begin(), twice.end(), "PGM") == twice.end());
+    CHECK(api.call("DELETE", "/api/groups/" + Api::body(dup)["group"]["uid"].get<std::string>()).status == 200);
 
     auto edited = group;
     edited["label"] = "CAM 2 edited";
@@ -263,7 +279,7 @@ TEST_CASE("group create, edit, duplicate and delete apply live (§9.3)")
     CHECK(api.call("DELETE", "/api/groups/" + uid).status == 200);
     CHECK(api.call("DELETE", "/api/groups/" + uid).status == 404);
     CHECK(api.file()["groups"].size() == 3);
-    CHECK(api.services->applied == 4);
+    CHECK(api.services->applied == 6);
 }
 
 TEST_CASE("mutating requests: content type and same-origin (§10)")

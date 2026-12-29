@@ -83,6 +83,7 @@ add_library(mxlgw-core STATIC
     src/util/cpuset.cpp
     src/util/net.cpp
     src/util/threading.cpp
+    src/util/heartbeat.cpp
     src/util/backoff.cpp
     src/config/schema.cpp
     src/config/formats.cpp

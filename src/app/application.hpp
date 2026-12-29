@@ -89,6 +89,7 @@ namespace mxlgw::app
         nlohmann::json nmos() override;
         std::vector<ops::CheckResult> preflight() override;
         ops::Readiness readiness() override;
+        std::vector<std::string> stuckThreads() override;
         std::string metrics() override;
         std::string_view adminHtml() const override;
         void requestRestart() override;
@@ -102,6 +103,7 @@ namespace mxlgw::app
         std::string checkMxlFlow(util::Uuid const& essenceUid, std::optional<util::Uuid> const& domainId, util::Uuid const& flowId);
         void housekeeping();
         void refreshDomainUsage();
+        void warnDuplicateLabels(config::Config const& cfg);
         nmosnode::ClockInfo clockInfo() const;
         std::vector<nmosnode::InterfaceInfo> interfaces() const;
         nlohmann::json backendJson() const;
@@ -132,6 +134,7 @@ namespace mxlgw::app
         std::unique_ptr<group::GroupManager> _groups;
         std::unique_ptr<ConnectionState> _connections;
         std::unique_ptr<ControlQueue> _control;
+        std::map<util::Uuid, bool> _senderEnabled; // resource id -> last master_enable; control thread only
         ops::Router _router;
         std::unique_ptr<nmosnode::Node> _node;       // MXL node
         std::unique_ptr<nmosnode::Node> _st2110Node; // ST 2110 node (node.st2110.enabled)
@@ -144,6 +147,7 @@ namespace mxlgw::app
         std::string _lastGmid;
 
         std::thread _housekeeping;
-        bool _started = false;
+        std::atomic<bool> _started{false};
+        log::RateLimiter _stuckLog{std::chrono::minutes(1)};
     };
 }

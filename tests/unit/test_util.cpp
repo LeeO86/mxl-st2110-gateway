@@ -14,6 +14,7 @@
 #include "util/backoff.hpp"
 #include "util/cpuset.hpp"
 #include "util/fs.hpp"
+#include "util/heartbeat.hpp"
 #include "util/logging.hpp"
 #include "util/net.hpp"
 #include "util/strings.hpp"
@@ -255,4 +256,18 @@ TEST_CASE("logging: levels, history, realtime ring, rate limiter")
     CHECK(limiter.allow("y"));
     limiter.reset("x");
     CHECK(limiter.allow("x"));
+}
+
+TEST_CASE("heartbeat: only a thread without a beat for longer than the limit is stuck")
+{
+    using namespace std::chrono_literals;
+    util::Heartbeat moving{"moving"};
+    {
+        util::Heartbeat still{"still"};
+        std::this_thread::sleep_for(60ms);
+        moving.beat();
+        CHECK(util::Heartbeat::stuck(50ms) == std::vector<std::string>{"still"});
+        CHECK(util::Heartbeat::stuck(10s).empty());
+    }
+    CHECK(util::Heartbeat::stuck(50ms).empty()); // the loop has ended
 }

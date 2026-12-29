@@ -3,15 +3,18 @@
 
 #include <algorithm>
 #include <cstring>
+#include <filesystem>
 
 #include <mxl/flow.h>
 
 #include "codec/anc8331.hpp"
 #include "codec/audioconv.hpp"
+#include "mxlbridge/domainscan.hpp"
 #include "mxlbridge/flowdef.hpp"
 #include "mxlbridge/writer.hpp"
 #include "timing/rtpclock.hpp"
 #include "util/cpuset.hpp"
+#include "util/heartbeat.hpp"
 #include "util/logging.hpp"
 #include "util/threading.hpp"
 
@@ -26,6 +29,8 @@ namespace mxlgw::group
         // How far behind the last committed grain an incomplete frame may be to count as "handed over late by MTL":
         // MTL keeps at most two frames open (ST_VIDEO_RX_REC_NUM_OFO).
         constexpr std::uint64_t lateIncompleteWindow = 2;
+        // Switching a sender off waits this long for a frame that MTL still writes into an open grain (25 frames/s: 40 ms each).
+        constexpr auto openGrainWait = std::chrono::milliseconds(200);
 
         // The payload type the sender's SDP announced; the essence's configured one without an SDP.
         int payloadTypeFor(RtpTarget const& target, int configured)
@@ -152,7 +157,11 @@ namespace mxlgw::group
         _videoRx.reset();
         _audioRx.reset();
         _ancRx.reset();
-        releaseWriterLocked();
+        if (_writer)
+        {
+            log::info("mxl_writer_stopped", {{"group", _spec.group.label}, {"essence", _label}, {"flow_id", _ids.flow.toString()}});
+        }
+        retireWriterLocked();
         finishRetiredLocked(true);
     }
 
@@ -270,36 +279,58 @@ namespace mxlgw::group
 
     void IngestEssence::setSender(MxlSenderTarget const& target)
     {
+        // The worker is not parked: the RX session goes on, and it takes frames without a writer meanwhile.
         std::unique_lock lock{_mutex};
-        Quiesce const quiesce(*this, lock);
         if (target.masterEnable == _senderEnabled && (_writer || !target.masterEnable))
         {
             return;
         }
         _senderEnabled = target.masterEnable;
-        if (target.masterEnable)
+        _writerError.clear();
+        if (!target.masterEnable)
         {
-            openWriterLocked();
+            _reopenPending = false;
+            releaseWriter(lock);
+        }
+        else if (_retired)
+        {
+            // MXL caches writers per flow id (Instance::createFlowWriter): wait until the old one is gone.
+            _reopenPending = true;
         }
         else
         {
-            _reopenPending = false;
-            releaseWriterLocked();
+            lock.unlock();
+            std::string error;
+            auto writer = createWriter(error);
+            lock.lock();
+            _writerError = error;
+            installWriterLocked(std::move(writer));
         }
         updateStateLocked();
         publishLocked();
-        _cv.notify_all();
     }
 
     void IngestEssence::openWriterLocked()
     {
-        if (_retired)
+        installWriterLocked(createWriter(_writerError));
+    }
+
+    void IngestEssence::installWriterLocked(std::unique_ptr<Writer> writer)
+    {
+        if (!writer)
         {
-            // MXL caches writers per flow id (Instance::createFlowWriter): wait until the old one is gone.
-            _reopenPending = true;
             return;
         }
-        _writerError.clear();
+        _lastCommitted.store(noIndex);
+        _consecutiveRejects = 0;
+        _writer = std::move(writer);
+        _gateWriter.store(_writer.get(), std::memory_order_seq_cst);
+        log::info("mxl_writer_started", {{"group", _spec.group.label}, {"essence", _label}, {"flow_id", _ids.flow.toString()}, {"domain", _domain->path()}});
+    }
+
+    std::unique_ptr<IngestEssence::Writer> IngestEssence::createWriter(std::string& error) const
+    {
+        error.clear();
         try
         {
             auto w = std::make_unique<Writer>();
@@ -329,20 +360,16 @@ namespace mxlgw::group
                 // §8.4: an existing flow is never re-used silently with a different format.
                 log::error("flow_def_mismatch",
                            {{"group", _spec.group.label}, {"essence", _label}, {"flow_id", _ids.flow.toString()}, {"differences", mismatch}});
-                _writerError = "flow_def_mismatch";
-                return;
+                error = "flow_def_mismatch";
+                return nullptr;
             }
-            _lastCommitted.store(noIndex);
-            _consecutiveRejects = 0;
-            _writer = std::move(w);
-            _gateWriter.store(_writer.get(), std::memory_order_seq_cst);
-            log::info("mxl_writer_started",
-                      {{"group", _spec.group.label}, {"essence", _label}, {"flow_id", _ids.flow.toString()}, {"domain", _domain->path()}});
+            return w;
         }
         catch (std::exception const& ex)
         {
             log::error("mxl_writer_failed", {{"group", _spec.group.label}, {"essence", _label}, {"error", ex.what()}});
-            _writerError = "writer_failed";
+            error = "writer_failed";
+            return nullptr;
         }
     }
 
@@ -358,20 +385,47 @@ namespace mxlgw::group
         {
             std::this_thread::yield();
         }
-        finishRetiredLocked(true);
-        if (_videoRx && _grainOpen.load())
+        _retired = std::move(_writer);
+        // MTL may still convert into the open grain (get_frame): keep the mapping alive until the
+        // worker has seen every frame issued so far.
+        _retiredUntilTag = _videoRx && _grainOpen.load() ? _nextTag.load() : 0;
+    }
+
+    void IngestEssence::releaseWriter(std::unique_lock<std::mutex>& lock)
+    {
+        if (!_writer)
         {
-            // MTL may still convert into the open grain (get_frame): keep the mapping alive until the
-            // worker has seen every frame issued so far.
-            _retired = std::move(_writer);
-            _retiredUntilTag = _nextTag.load();
             return;
         }
-        if (_grainOpen.exchange(false) && _writer->grains)
+        log::info("mxl_writer_stopped", {{"group", _spec.group.label}, {"essence", _label}, {"flow_id", _ids.flow.toString()}});
+        retireWriterLocked();
+        _controlReleases = true;
+        bool const returned = _cv.wait_for(lock, openGrainWait, [&] { return _expectedTag >= _retiredUntilTag; });
+        _controlReleases = false;
+        std::unique_ptr<Writer> old;
+        if (returned)
         {
-            _writer->grains->cancel();
+            if (_grainOpen.exchange(false) && _retired->grains)
+            {
+                _retired->grains->cancel();
+            }
+            old = std::move(_retired);
         }
-        _writer.reset();
+        publishLocked();
+        lock.unlock();
+        if (old)
+        {
+            old.reset();
+        }
+        else
+        {
+            // The signal stopped in the middle of a frame and MTL keeps that frame: the mapping stays until the frame
+            // comes back, but the flow is off the disk now.
+            std::error_code ec;
+            std::filesystem::remove_all(mxlbridge::flowDirPath(_domain->path(), _ids.flow), ec);
+            log::info("mxl_flow_removed_open_grain", {{"group", _spec.group.label}, {"essence", _label}, {"flow_id", _ids.flow.toString()}});
+        }
+        lock.lock();
     }
 
     void IngestEssence::finishRetiredLocked(bool force)
@@ -400,6 +454,7 @@ namespace mxlgw::group
         std::lock_guard const lock{_snapMutex};
         _rxActive = _receiver.masterEnable;
         _writerActive = _writer != nullptr;
+        _senderOn = _senderEnabled;
     }
 
     void IngestEssence::pollStats()
@@ -408,15 +463,6 @@ namespace mxlgw::group
         auto const stats = _videoRx ? _videoRx->stats() : _audioRx ? _audioRx->stats() : _ancRx ? _ancRx->stats() : media::SessionStats{};
         std::lock_guard const lock{_snapMutex};
         _rxStats = stats;
-    }
-
-    void IngestEssence::releaseWriterLocked()
-    {
-        if (_writer)
-        {
-            log::info("mxl_writer_stopped", {{"group", _spec.group.label}, {"essence", _label}, {"flow_id", _ids.flow.toString()}});
-        }
-        retireWriterLocked();
     }
 
     std::uint8_t* IngestEssence::acquire(media::FrameMeta const& meta, std::uint64_t& tag) noexcept
@@ -529,8 +575,9 @@ namespace mxlgw::group
             log::warn("mxl_writer_resync",
                       {{"group", _spec.group.label}, {"essence", _label}, {"flow_id", _ids.flow.toString()}, {"rejected", _consecutiveRejects}});
             _writerResyncs.fetch_add(1, std::memory_order_relaxed);
+            _reopenPending = true;
             retireWriterLocked();
-            openWriterLocked();
+            finishRetiredLocked(false);
             _consecutiveRejects = 0;
         }
     }
@@ -709,7 +756,14 @@ namespace mxlgw::group
             case SlotKind::Discard:
             case SlotKind::Empty: break;
         }
-        finishRetiredLocked(false);
+        if (_controlReleases)
+        {
+            _cv.notify_all();
+        }
+        else
+        {
+            finishRetiredLocked(false);
+        }
     }
 
     void IngestEssence::processAudio(media::AudioBlock const& block)
@@ -877,10 +931,12 @@ namespace mxlgw::group
         // microseconds, but at equal priority it waited for a whole video frame (SCHED_FIFO does not
         // preempt), up to the 3-6 ms the video egress takes every 20 ms on the shared app CPUs.
         util::tryRealtime(_spec.type == config::EssenceType::Audio ? 30 : 10);
+        util::Heartbeat alive{"ingest " + _spec.group.label + " / " + _label};
         std::unique_lock lock{_mutex};
         auto lastState = steadyNs();
         while (!_stop)
         {
+            alive.beat();
             auto* video = _videoRx.get();
             auto* audio = _audioRx.get();
             auto* anc = _ancRx.get();
@@ -968,6 +1024,7 @@ namespace mxlgw::group
             std::lock_guard const lock{_snapMutex};
             s.receiverActive = _rxActive;
             s.senderActive = _writerActive;
+            s.senderEnabled = _senderOn;
             s.rx = _rxStats;
         }
         s.grainsWritten = _grainsWritten.load(std::memory_order_relaxed);
