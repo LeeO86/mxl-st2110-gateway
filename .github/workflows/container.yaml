@@ -56,6 +56,25 @@ jobs:
             echo "value=0.0.0-dev+${GITHUB_SHA::8}" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Release checks before the image is built
+        # A failure after the push would leave an image without a release, and its tag can never be used again.
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          if ! grep -q "^## \[${VERSION}\]" CHANGELOG.md; then
+            echo "::error file=CHANGELOG.md::no section '## [${VERSION}]' in CHANGELOG.md"
+            exit 1
+          fi
+          # The deploy files are release assets: they must name the image of this release (not checked for pre-releases).
+          if [[ "$VERSION" != *-* ]]; then
+            other=$(grep -rhoE 'mxl-st2110-gateway:[0-9][A-Za-z0-9._+-]*' deploy/k8s docker/docker-compose.yaml | sort -u | grep -vx "mxl-st2110-gateway:${VERSION}" || true)
+            if [[ -n "$other" ]]; then
+              echo "::error::deploy/k8s or docker/docker-compose.yaml name another image tag than ${VERSION}: ${other//$'\n'/ }"
+              exit 1
+            fi
+          fi
+
       - uses: docker/setup-buildx-action@v3
 
       - name: Log in to GHCR

@@ -7,7 +7,12 @@ namespace mxlgw::ops
 {
     nlohmann::json Readiness::toJson() const
     {
-        return nlohmann::json{{"ready", ready}, {"reasons", reasons}, {"warnings", warnings}};
+        nlohmann::json j{{"ready", ready}, {"reasons", reasons}, {"warnings", warnings}};
+        if (nmosRegistered)
+        {
+            j["nmos_registered"] = *nmosRegistered;
+        }
+        return j;
     }
 
     Readiness evaluateReadiness(ReadinessInputs const& in)
@@ -52,13 +57,31 @@ namespace mxlgw::ops
         {
             r.reasons.push_back("mxl_domain_error");
         }
-        if (!in.setupMode && in.registryConfigured && !in.nmosRegistered)
+        // Registered at least once since the start. A registry that fails later must not take the gateway out of
+        // service (its media goes on): that is a warning and `nmos_registered: false`.
+        if (!in.setupMode && in.registryConfigured)
         {
-            r.reasons.push_back("nmos_not_registered");
+            r.nmosRegistered = in.nmosRegistered;
+            if (!in.nmosRegistered && in.nmosRegisteredOnce)
+            {
+                r.warnings.push_back("nmos_registration_lost");
+            }
+            else if (!in.nmosRegistered)
+            {
+                r.reasons.push_back("nmos_not_registered");
+            }
         }
-        if (!in.setupMode && in.st2110RegistryConfigured && !in.st2110Registered)
+        if (!in.setupMode && in.st2110RegistryConfigured)
         {
-            r.reasons.push_back("st2110_nmos_not_registered");
+            r.nmosRegistered = r.nmosRegistered.value_or(true) && in.st2110Registered;
+            if (!in.st2110Registered && in.st2110RegisteredOnce)
+            {
+                r.warnings.push_back("st2110_nmos_registration_lost");
+            }
+            else if (!in.st2110Registered)
+            {
+                r.reasons.push_back("st2110_nmos_not_registered");
+            }
         }
         if (in.shuttingDown)
         {

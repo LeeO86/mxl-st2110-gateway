@@ -637,6 +637,9 @@ namespace mxlgw::media
                         ps.rxMissed = stats.rx_hw_dropped_packets;
                         ps.rxNoMbuf = stats.rx_nombuf_packets;
                     }
+#if defined(MTL_HAS_CNI_UNMATCHED_UDP)
+                    ps.rxUnknownStream = mtl_cni_unmatched_udp(_ctx.mt, static_cast<mtl_port>(i));
+#endif
                     st.ports.push_back(ps);
                 }
 #if defined(MTL_HAS_PTP_STATUS)

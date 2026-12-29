@@ -117,6 +117,8 @@ namespace mxlgw::nmosnode
         virtual void updateClock(ClockInfo const& clock) = 0;
         virtual nlohmann::json status() const = 0;
         virtual bool registered() const = 0;
+        /// True once the node was registered, whatever happened to the registry since (§10: /readyz).
+        virtual bool registeredOnce() const = 0;
         virtual Side side() const = 0;
     };
 

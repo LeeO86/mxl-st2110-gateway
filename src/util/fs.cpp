@@ -10,6 +10,7 @@
 #include <system_error>
 
 #include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <unistd.h>
@@ -174,5 +175,24 @@ namespace mxlgw::util
             return std::nullopt;
         }
         return static_cast<std::uint64_t>(st.st_dev);
+    }
+
+    std::uint64_t raiseOpenFileLimit()
+    {
+        rlimit limit{};
+        if (::getrlimit(RLIMIT_NOFILE, &limit) != 0)
+        {
+            return 0;
+        }
+        if (limit.rlim_cur < limit.rlim_max)
+        {
+            auto raised = limit;
+            raised.rlim_cur = limit.rlim_max;
+            if (::setrlimit(RLIMIT_NOFILE, &raised) == 0)
+            {
+                limit = raised;
+            }
+        }
+        return static_cast<std::uint64_t>(limit.rlim_cur);
     }
 }

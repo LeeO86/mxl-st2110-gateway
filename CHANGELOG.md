@@ -28,18 +28,27 @@ All notable changes to this project are documented here. The format follows [Kee
 - `docs/acceptance.md`: how to test the E810 without root.
 - Warning `duplicate_label` in the log, in `/readyz` and in the UI.
 - The image has a list of the third-party software with versions and license texts: `/usr/share/doc/mxl-st2110-gateway/THIRD_PARTY_LICENSES.md`. The label `org.opencontainers.image.licenses` is now `MIT AND LicenseRef-Intel-ice-DDP`, because Intel's firmware package for the E810 has its own licence.
+- Metric `mxl_st2110_gateway_nic_rx_unknown_stream_packets_total` (per port): UDP packets for a media port that no receiver takes (unknown destination address or port). `/api/status` shows it as `rx_unknown_stream` per port, and the log has one warning `rx_unknown_stream` per minute at most while it rises. Before, such a stream was only visible in the debug log. Needs the new MTL patch `0013-cni-unmatched-udp-counter.patch`; not tested on hardware yet.
+- `/readyz` body: `"nmos_registered"` (only with a registry configured) and the warnings `nmos_registration_lost` / `st2110_nmos_registration_lost`.
+- `docs/contract-conformance.md`: the media function contract, requirement by requirement, with status and evidence.
 
 ### Fixed
 
 - `null` for `mxl_domain_id` or `mxl_flow_id` of an MXL Sender means its own ids, like `auto`; `/active` shows them. Before, `/active` showed `null`.
 - A scheduled activation of an MXL Sender is no longer lost when its group is disabled and enabled before it is due.
 - After a change of a group, IS-04 `subscription.active` of its senders and receivers was `false` until the next activation, although they were enabled.
+- About a thousand open HTTP connections that send nothing took `/livez` and `/readyz` away while they stayed open: the process ran with the usual soft limit of 1024 open files, and the HTTP server could not accept the probe. In Kubernetes that restarts a running gateway. The gateway now raises its soft limit to the hard limit at start. It is not a full cure: the HTTP server still has no receive time-out and no connection limit, so with as many idle connections as the hard limit allows the probes stop again (`docs/contract-conformance.md`, MF-HLT-4). Give the container a hard `nofile` limit well above 1024 (the usual defaults are).
+- Clean stop with `MXL_CLEANUP_ON_EXIT=true`: no more warning `mxl_domain_cleanup_skipped` ("no valid domain_def.json") after the domain was removed. The clean-up ran a second time on the directory it had just removed.
 - A configuration change on a full disk answers HTTP 507 (was 501), and nothing changes. Another system error answers 500 with the reason.
 - `mxl_st2110_gateway_mxl_write_errors_total` counts an incomplete video frame again when it has the same timestamp as the last written one. Only MTL's late hand-over, exactly one frame behind, is not a write error.
 
 ### Changed
 
 - A release image is only built after all unit and integration tests passed on the tagged commit. Tags that are not `vX.Y.Z` are refused, and the check that a version was not published before no longer passes when the registry cannot be asked.
+- `/readyz` needs each NMOS node with a configured registry to have been registered **once since the start**, no longer at every moment. A registry that is lost later keeps 200 (media goes on, and one registry failure no longer takes the gateway out of service); it shows as `"nmos_registered": false`, a warning in the body, and `mxl_st2110_gateway_nmos_registered` 0. A probe that needs "registered now" must read the body or the metric.
+- An MXL Receiver whose flow is missing retries at least every 2 s (was 5 s). A source that was removed and came back with the same flow id was read again only 4.0–4.6 s after its writer started; now 0.2–0.9 s (mock backend).
+- Release workflow: a version tag is refused **before** the image is built when `CHANGELOG.md` has no section for it, or when `deploy/k8s` or `docker/docker-compose.yaml` name another image tag. Before, a forgotten section was only noticed after the image was pushed, and that tag could not be used again.
+- README: the section about running on the platform has a shorter title; its link anchor is now `#running-on-the-platform`.
 
 ## [1.1.5] - 2026-12-28
 

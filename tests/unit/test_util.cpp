@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <set>
 #include <thread>
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -193,6 +195,22 @@ TEST_CASE("atomic write, mtime, fs inspection")
     CHECK_FALSE(info.exists);
     CHECK_FALSE(info.typeName.empty());
     CHECK(util::deviceOf(dir.path()).has_value());
+}
+
+TEST_CASE("open file limit: the soft limit is raised to the hard limit")
+{
+    rlimit before{};
+    REQUIRE(::getrlimit(RLIMIT_NOFILE, &before) == 0);
+    auto low = before;
+    low.rlim_cur = std::min<rlim_t>(before.rlim_max, 256);
+    REQUIRE(::setrlimit(RLIMIT_NOFILE, &low) == 0);
+
+    CHECK(util::raiseOpenFileLimit() == before.rlim_max);
+    rlimit after{};
+    REQUIRE(::getrlimit(RLIMIT_NOFILE, &after) == 0);
+    CHECK(after.rlim_cur == before.rlim_max);
+    CHECK(after.rlim_max == before.rlim_max);
+    CHECK(util::raiseOpenFileLimit() == before.rlim_max); // already there: nothing to do
 }
 
 TEST_CASE("backoff 500 ms doubling to 5 s with jitter")

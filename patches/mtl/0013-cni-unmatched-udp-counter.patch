@@ -1,0 +1,65 @@
+diff --git a/include/mtl_api.h b/include/mtl_api.h
+index 4c72c9a..49914fa 100644
+--- a/include/mtl_api.h
++++ b/include/mtl_api.h
+@@ -1230,6 +1230,21 @@ uint64_t mtl_ptp_read_time(mtl_handle mt);
+  */
+ uint64_t mtl_ptp_read_time_raw(mtl_handle mt);
+ 
++/** mtl_cni_unmatched_udp is available. */
++#define MTL_HAS_CNI_UNMATCHED_UDP 1
++/**
++ * UDP packets received on the port's system queue for a multicast group or the port's own address that
++ * no session took (a stream nobody receives here). Cumulative since mtl_init.
++ *
++ * @param mt
++ *   The handle to the media transport device context.
++ * @param port
++ *   The port index.
++ * @return
++ *   The number of packets, 0 for an invalid handle or port.
++ */
++uint64_t mtl_cni_unmatched_udp(mtl_handle mt, enum mtl_port port);
++
+ /** The PTP status API below is available (mtl_ptp_get_status). */
+ #define MTL_HAS_PTP_STATUS 1
+ /** MTL_FLAG_PTP_DOMAIN_FILTER and mtl_init_params.ptp_domain are available. */
+diff --git a/lib/src/mt_cni.c b/lib/src/mt_cni.c
+index 19ac0b6..6d24e6b 100644
+--- a/lib/src/mt_cni.c
++++ b/lib/src/mt_cni.c
+@@ -74,6 +74,7 @@ static int cni_udp_detect_analyses(struct mt_cni_entry* cni, struct mt_udp_hdr*
+         dip[3]);
+     return -EINVAL;
+   }
++  cni->stat_udp_unmatched++;
+ 
+   mt_memcpy(tuple, &hdr->ipv4.src_addr, sizeof(tuple));
+ 
+@@ -700,6 +701,13 @@ int mt_cni_stop(struct mtl_main_impl* impl) {
+   return 0;
+ }
+ 
++uint64_t mtl_cni_unmatched_udp(mtl_handle mt, enum mtl_port port) {
++  struct mtl_main_impl* impl = mt;
++
++  if (impl->type != MT_HANDLE_MAIN || port >= mt_num_ports(impl)) return 0;
++  return cni_get_entry(impl, port)->stat_udp_unmatched;
++}
++
+ struct mt_csq_entry* mt_csq_get(struct mtl_main_impl* impl, enum mtl_port port,
+                                 struct mt_rxq_flow* flow) {
+   struct mt_cni_entry* cni = cni_get_entry(impl, port);
+diff --git a/lib/src/mt_main.h b/lib/src/mt_main.h
+index 49fd9bf..737c9a6 100644
+--- a/lib/src/mt_main.h
++++ b/lib/src/mt_main.h
+@@ -432,6 +432,8 @@ struct mt_cni_entry {
+   rte_spinlock_t csq_lock; /* protect csq_queues */
+ 
+   struct mt_cni_udp_detect_list udp_detect; /* for udp stream debug usage */
++  /* UDP packets for this port that no session and no csq took; read by mtl_cni_unmatched_udp */
++  uint64_t stat_udp_unmatched;
+   struct mt_rx_pcap pcap;
+ 
+   /* stat */

@@ -2845,7 +2845,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "§5.8: receivers wait with backoff (500 ms → 5 s) until the flow or domain appears.",
+      "description": "§5.8: receivers wait with backoff (500 ms → 2 s) until the flow or domain appears.",
       "fieldConfig": {
         "defaults": {
           "color": {

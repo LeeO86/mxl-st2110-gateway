@@ -92,7 +92,7 @@ Every patch release is listed in `CHANGELOG.md`; behaviour changes also go to `d
 
 ---
 
-## Platform guideline G1–G14 (MXL PoC platform, v1.0.0 contract)
+## Platform guideline G1–G14 (the platform, v1.0.0 contract)
 
 Audit of `main` at `bf66966` against the platform guideline, before the v1.0.0 work. Status: **met**, **gap** or **N/A**. Evidence is `file:line` at that commit.
 

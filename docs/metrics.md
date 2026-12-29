@@ -59,6 +59,7 @@ All `mxl_st2110_gateway_ptp_*` series exist only while MTL runs PTP (`ptp.mode` 
 | `mxl_st2110_gateway_nic_rx_errors_total` | counter | `port` | erroneous packets |
 | `mxl_st2110_gateway_nic_rx_missed_total` | counter | `port` | packets dropped by the NIC because its RX queue was full (the scheduler lcore did not fetch them in time) |
 | `mxl_st2110_gateway_nic_rx_nombuf_total` | counter | `port` | RX buffer allocations that failed (the packet buffer pool was empty). Counts allocations, not packets |
+| `mxl_st2110_gateway_nic_rx_unknown_stream_packets_total` | counter | `port` | UDP packets for this port's address that no receiver takes (unknown destination address or port). They arrive on the port's system queue. 0 with an MTL build without patch 0013 and on the test backends |
 
 ## Essences
 
@@ -97,7 +98,7 @@ All `mxl_st2110_gateway_ptp_*` series exist only while MTL runs PTP (`ptp.mode` 
 | `mxl_st2110_gateway_input_missing_samples_total` | counter | essence labels, `input` | audio: samples per channel that were not in the MXL flow in time or were skipped, counted while the flow is attached (not while the essence waits for its flow). `input` is the essence label |
 | `mxl_st2110_gateway_mxl_grains_invalid_total` | counter | essence labels | grains read with `MXL_GRAIN_FLAG_INVALID` |
 | `mxl_st2110_gateway_mxl_grains_short_total` | counter | essence labels | video grains smaller than the essence format needs (one field when interlaced, else the frame). Egress: replacement data sent, the grain is never read; the essence is `error` / `grain_too_small` until a grain fits. Ingest: the grain of a re-used flow is not written (since 1.0.18) |
-| `mxl_st2110_gateway_mxl_flow_not_found_total` | counter | essence labels | reader attempts that found no flow or no domain (§5.8 backoff 500 ms → 5 s) |
+| `mxl_st2110_gateway_mxl_flow_not_found_total` | counter | essence labels | reader attempts that found no flow or no domain (§5.8 backoff 500 ms → 2 s) |
 | `mxl_st2110_gateway_mxl_read_lag_grains` | gauge | essence labels | writer head index minus read index; audio in grains of the group cadence |
 | `mxl_st2110_gateway_mxl_reader_info` | gauge = 1 | essence labels, `domain_id, domain_path, domain_kind, flow_id` | resolved domain of an enabled MXL Receiver; `domain_kind` ∈ `configured`, `discovered`, `mirror`; replaced when the resolution changes |
 | `mxl_st2110_gateway_tx_frames_total` | counter | essence labels | frames/blocks handed to MTL |
@@ -109,7 +110,7 @@ All `mxl_st2110_gateway_ptp_*` series exist only while MTL runs PTP (`ptp.mode` 
 
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
-| `mxl_st2110_gateway_nmos_registered` | gauge | `node` | 1 while the NMOS node is registered with its registry (one series per running node) |
+| `mxl_st2110_gateway_nmos_registered` | gauge | `node` | 1 while the NMOS node is registered with its registry (one series per running node). 0 after the registry was lost: `/readyz` stays 200 then and shows `"nmos_registered": false` |
 | `mxl_st2110_gateway_nmos_activations_total` | counter | `kind, transport, result` | IS-05 activations; `kind` ∈ `sender`, `receiver`; `transport` = the IS-05 transport URN; `result` ∈ `ok`, `unknown_resource` (staging errors are rejected by IS-05 before activation and not counted) |
 | `mxl_st2110_gateway_mxl_domain_bytes` | gauge | `domain, kind` | configured domain filesystem usage, `kind` ∈ `used`, `free` |
 | `mxl_st2110_gateway_mxl_domain_flows` | gauge | `domain` | flows in a configured domain |

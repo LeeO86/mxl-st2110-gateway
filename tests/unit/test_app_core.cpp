@@ -279,6 +279,7 @@ namespace
             p.driver = "net_ice";
             p.ddpPackage = "ICE OS Default Package 1.3.36.0";
             p.rxPackets = 10;
+            p.rxUnknownStream = i == 0 ? 0 : 4321;
             b.ports.push_back(p);
             auto& ptp = b.ptp[i];
             ptp.active = true;
@@ -410,6 +411,7 @@ TEST_CASE("metrics export covers every §12.1 family in valid exposition format"
                              "mxl_st2110_gateway_nic_rx_errors_total",
                              "mxl_st2110_gateway_nic_rx_missed_total",
                              "mxl_st2110_gateway_nic_rx_nombuf_total",
+                             "mxl_st2110_gateway_nic_rx_unknown_stream_packets_total",
                              "mxl_st2110_gateway_essence_state",
                              "mxl_st2110_gateway_rx_frames_total",
                              "mxl_st2110_gateway_rx_leg_packets_total",
@@ -458,6 +460,7 @@ TEST_CASE("metrics export covers every §12.1 family in valid exposition format"
 
     CHECK(text.find(R"(group="CAM \"1\"")") != std::string::npos);
     CHECK(text.find("mxl_st2110_gateway_ptp_errors_total{port=\"p\",kind=\"t3_timeout\"} 7\n") != std::string::npos);
+    CHECK(text.find("mxl_st2110_gateway_nic_rx_unknown_stream_packets_total{port=\"r\"} 4321\n") != std::string::npos);
     CHECK(text.find("mxl_st2110_gateway_mtl_simd{level=\"avx512\"} 1\n") != std::string::npos);
     CHECK(text.find("mxl_st2110_gateway_mtl_v210_converter{path=\"avx512\"} 1\n") != std::string::npos);
     // MTL v26.09 has no AVX2 path for the v210 converters: avx2 (an i9-9900K) and none convert scalar.
