@@ -100,7 +100,7 @@ jobs:
           labels: |
             org.opencontainers.image.title=mxl-st2110-gateway
             org.opencontainers.image.description=SMPTE ST 2110 <-> MXL gateway (Intel MTL/DPDK, NMOS IS-04/IS-05, BCP-007-03)
-            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.licenses=MIT AND LicenseRef-Intel-ice-DDP
 
       - name: Build and push
         id: build
