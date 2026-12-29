@@ -7,13 +7,13 @@
     "tags": { "urn:x-nmos:tag:location/v1.0": ["Studio 1"] },
     "http_port": 8080,
     "web_port": null,
-    "host_address": "10.10.0.21",
+    "host_address": "192.0.2.21",
     "public_port": null,
-    "registry": { "dns_sd": false, "address": "10.10.0.5", "port": 3210 },
+    "registry": { "dns_sd": false, "address": "192.0.2.5", "port": 3210 },
     "st2110": {
       "enabled": true,
       "http_port": 8081,
-      "registry": { "dns_sd": false, "address": "10.20.0.5", "port": 3210 }
+      "registry": { "dns_sd": false, "address": "192.0.2.6", "port": 3210 }
     },
     "tls": { "enabled": false },
     "resume_connections": true,
@@ -28,8 +28,8 @@
     "port_pairs": [
       {
         "name": "media",
-        "primary": { "name": "media-p", "pci": "0000:31:00.0", "ip": "10.1.1.21", "netmask": "255.255.255.0", "gateway": "10.1.1.1" },
-        "redundant": { "name": "media-r", "pci": "0000:31:00.1", "ip": "10.2.1.21", "netmask": "255.255.255.0", "gateway": "10.2.1.1" }
+        "primary": { "name": "media-p", "pci": "0000:31:00.0", "ip": "198.51.100.21", "netmask": "255.255.255.0", "gateway": "198.51.100.1" },
+        "redundant": { "name": "media-r", "pci": "0000:31:00.1", "ip": "203.0.113.21", "netmask": "255.255.255.0", "gateway": "203.0.113.1" }
       }
     ]
   },
@@ -62,8 +62,8 @@
           "width": 1920, "height": 1080, "rate": "50/1", "interlace": "progressive",
           "colorimetry": "BT709", "tcs": "SDR", "payload_type": 96, "packing": "BPM",
           "defaults": { "legs": [
-            { "multicast": "239.1.1.1", "source": "10.1.1.50", "port": 20000 },
-            { "multicast": "239.2.1.1", "source": "10.2.1.50", "port": 20000 }
+            { "multicast": "233.252.0.11", "source": "198.51.100.50", "port": 20000 },
+            { "multicast": "233.252.0.21", "source": "203.0.113.50", "port": 20000 }
           ] }
         }
       ],
@@ -73,8 +73,8 @@
           "label": "CAM 1 A1-8",
           "channels": 8, "bit_depth": 24, "sample_rate": 48000, "ptime_us": 1000, "block_us": 1000, "payload_type": 97,
           "defaults": { "legs": [
-            { "multicast": "239.1.1.2", "source": "10.1.1.50", "port": 20000 },
-            { "multicast": "239.2.1.2", "source": "10.2.1.50", "port": 20000 }
+            { "multicast": "233.252.0.12", "source": "198.51.100.50", "port": 20000 },
+            { "multicast": "233.252.0.22", "source": "203.0.113.50", "port": 20000 }
           ] }
         }
       ],
@@ -84,8 +84,8 @@
           "label": "CAM 1 ANC",
           "payload_type": 100,
           "defaults": { "legs": [
-            { "multicast": "239.1.1.3", "source": "10.1.1.50", "port": 20000 },
-            { "multicast": "239.2.1.3", "source": "10.2.1.50", "port": 20000 }
+            { "multicast": "233.252.0.13", "source": "198.51.100.50", "port": 20000 },
+            { "multicast": "233.252.0.23", "source": "203.0.113.50", "port": 20000 }
           ] }
         }
       ]
@@ -107,8 +107,8 @@
           "colorimetry": "BT709", "tcs": "SDR", "payload_type": 96, "packing": "BPM", "pacing": "narrow",
           "read_offset_grains": null,
           "defaults": { "legs": [
-            { "multicast": "239.10.0.1", "port": 20000 },
-            { "multicast": "239.20.0.1", "port": 20000 }
+            { "multicast": "233.252.0.31", "port": 20000 },
+            { "multicast": "233.252.0.41", "port": 20000 }
           ] }
         }
       ],
@@ -118,8 +118,8 @@
           "label": "PGM A1-8",
           "channels": 8, "bit_depth": 24, "sample_rate": 48000, "ptime_us": 1000, "block_us": 1000, "payload_type": 97,
           "defaults": { "legs": [
-            { "multicast": "239.10.0.2", "port": 20000 },
-            { "multicast": "239.20.0.2", "port": 20000 }
+            { "multicast": "233.252.0.32", "port": 20000 },
+            { "multicast": "233.252.0.42", "port": 20000 }
           ] }
         }
       ],
@@ -129,8 +129,8 @@
           "label": "PGM ANC",
           "payload_type": 100,
           "defaults": { "legs": [
-            { "multicast": "239.10.0.3", "port": 20000 },
-            { "multicast": "239.20.0.3", "port": 20000 }
+            { "multicast": "233.252.0.33", "port": 20000 },
+            { "multicast": "233.252.0.43", "port": 20000 }
           ] }
         }
       ]

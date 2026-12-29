@@ -49,6 +49,20 @@ Record of SPECIFICATION.md §19 (v1.0 acceptance) and the hardware items of the 
 | DDP package loaded (`mxl_st2110_gateway_nic_info{ddp_package=…}`, no `ddp_safe_mode` log) | | | |
 | `IPC_LOCK` sufficient for vfio pinning on the target containerd (open question O-2) | | | |
 
+## E810 without root (open question O-10)
+
+Not done yet. Use a spare host or one without live signals; keep the root deployment at hand to go back.
+
+1. Host: give the VFIO group nodes to group 1000 (udev rule `SUBSYSTEM=="vfio", GROUP="1000", MODE="0660"`, then bind the E810 ports to `vfio-pci` again) and check with `ls -ln /dev/vfio`. The IOMMU must be on.
+2. Host: a hugetlbfs mount that uid 1000 can write (`mount -t hugetlbfs -o uid=1000,gid=1000,mode=0770 none <dir>`), mounted in the container at `/dev/hugepages`.
+3. Container: `user: "1000:1000"`, `ulimits: memlock: -1`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges]`, no `cap_add`; the rest as in the Compose example with `nic.backend = dpdk`. On Kubernetes the memlock limit comes from the container runtime.
+4. `mxl-st2110-gateway --preflight` in that container has no failure; start it. Expected in the log: `mtl_init` without error, no `Permission denied` for `/dev/vfio`, `/dev/hugepages` or `/proc/self/pagemap` (DPDK needs IOVA mode VA, `--iova-mode` in its log).
+5. One 1080p50 group in each direction for one hour: PTP locks, no `incomplete`, `late` or `missed` frames that the root deployment does not have.
+6. `mxl_st2110_gateway_realtime_active` is 0 here, because the capability is missing. Repeat step 5 with an `rtprio` limit of 49 (`ulimits: rtprio: 49`); it must be 1.
+7. Stop, start again and kill once: the ports come back without a host change.
+
+Write down the kernel, the runtime, the image digest and what had to change. If step 4 fails, the first refused path in the log is the answer to O-10.
+
 ## Lab run 2026-10-03 (lab-1, no E810)
 
 `smoke.sh`, `lifecycle.sh`, `late-flow.sh` and `loopback.sh` passed against the published `1.0.0` image on lab-1. `loopback.sh` (kernel backend, two veth legs, 60 s) verified the v210 bars and frame counter, tones, timecode, A/V alignment and the second 8-channel essence; dropping 5 % of leg R left the output intact while `rx_leg_seq_lost_total{leg="r"}` grew from 5498 to 81193. The kernel backend has no pacing and no PTP, so these runs say nothing about §19 items 3–6, 12 or the Phase 3 items. `nmos-testing.sh` was not repeated (CI).

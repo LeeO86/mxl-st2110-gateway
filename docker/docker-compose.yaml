@@ -41,8 +41,8 @@ services:
     environment:
       NMOS_SEED: gw-studio1 # every NMOS id and the output domain id derive from it
       NMOS_LABEL: GW-STUDIO1
-      # NMOS_HOST_ADDRESS: "10.10.0.21"   # default: the IPv4 of the default-route interface
-      NMOS_REGISTRY_ADDRESS: "10.10.0.5" # static registry of the MXL node; unset = no registry
+      # NMOS_HOST_ADDRESS: "192.0.2.21"   # default: the IPv4 of the default-route interface
+      NMOS_REGISTRY_ADDRESS: "192.0.2.5" # static registry of the MXL node; unset = no registry
       NMOS_REGISTRY_PORT: "3210"
       NMOS_PORT: "8080" # e.g. 8090 when mxl-decklink already uses 8080 on this host (§15.4)
       MXL_DOMAIN_SCAN_PATH: /Volumes/mxl

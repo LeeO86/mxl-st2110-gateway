@@ -31,6 +31,7 @@ namespace mxlgw::ops
         bool st2110RegistryConfigured = false;
         bool st2110Registered = false;
         bool st2110RegisteredOnce = false;
+        bool timingTrusted = true; // the kernel's TAI offset is right
         bool shuttingDown = false;
         std::vector<std::string> extraReasons;
     };

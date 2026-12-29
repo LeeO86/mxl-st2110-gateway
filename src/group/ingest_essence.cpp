@@ -26,9 +26,6 @@ namespace mxlgw::group
         constexpr auto workerPoll = std::chrono::milliseconds(20);
         constexpr std::int64_t noSignalAfterNs = 1'000'000'000;
         constexpr std::uint64_t noIndex = ~std::uint64_t{0};
-        // How far behind the last committed grain an incomplete frame may be to count as "handed over late by MTL":
-        // MTL keeps at most two frames open (ST_VIDEO_RX_REC_NUM_OFO).
-        constexpr std::uint64_t lateIncompleteWindow = 2;
         // Switching a sender off waits this long for a frame that MTL still writes into an open grain (25 frames/s: 40 ms each).
         constexpr auto openGrainWait = std::chrono::milliseconds(200);
 
@@ -675,7 +672,7 @@ namespace mxlgw::group
         auto const rejected = [&]
         {
             auto const last = _lastCommitted.load(std::memory_order_acquire);
-            if (meta.complete || last == noIndex || slot.index > last || last - slot.index >= lateIncompleteWindow)
+            if (meta.complete || last == noIndex || slot.index + 1 != last)
             {
                 noteRejected();
             }
@@ -699,6 +696,7 @@ namespace mxlgw::group
                 {
                     _lastCommitted.store(slot.index, std::memory_order_release);
                     _grainsWritten.fetch_add(1, std::memory_order_relaxed);
+                    noteCommitAge(media::hostTaiNs() - slot.originTai);
                     _consecutiveRejects = 0;
                 }
                 else if (status != MXL_STATUS_OK)
@@ -743,6 +741,7 @@ namespace mxlgw::group
                 {
                     _lastCommitted.store(slot.index, std::memory_order_release);
                     _grainsWritten.fetch_add(1, std::memory_order_relaxed);
+                    noteCommitAge(media::hostTaiNs() - slot.originTai);
                     _consecutiveRejects = 0;
                 }
                 else
@@ -814,7 +813,8 @@ namespace mxlgw::group
 
     void IngestEssence::noteCommitAge(std::int64_t ageNs)
     {
-        auto const bucket = std::lower_bound(audioAgeBoundsNs.begin(), audioAgeBoundsNs.end(), ageNs) - audioAgeBoundsNs.begin();
+        auto const& bounds = _spec.type == config::EssenceType::Audio ? audioAgeBoundsNs : videoAgeBoundsNs;
+        auto const bucket = std::lower_bound(bounds.begin(), bounds.end(), ageNs) - bounds.begin();
         _ageBuckets[static_cast<std::size_t>(bucket)].fetch_add(1, std::memory_order_relaxed);
         _ageNs.fetch_add(ageNs, std::memory_order_relaxed);
         // The largest age per 10 s window; the snapshot shows the larger of this and the last window, so a
@@ -830,7 +830,7 @@ namespace mxlgw::group
         {
             _ageMaxNs.store(ageNs, std::memory_order_relaxed);
         }
-        _haveAudioAge.store(true, std::memory_order_relaxed);
+        _haveCommitAge.store(true, std::memory_order_relaxed);
     }
 
     void IngestEssence::processAnc(media::AncReceived const& anc)
@@ -1043,15 +1043,15 @@ namespace mxlgw::group
             s.workerLoop[i] = _loopBuckets[i].load(std::memory_order_relaxed);
         }
         s.workerLoopNs = _loopNs.load(std::memory_order_relaxed);
-        if (_haveAudioAge.load(std::memory_order_relaxed))
+        if (_haveCommitAge.load(std::memory_order_relaxed))
         {
-            s.haveAudioAge = true;
-            for (std::size_t i = 0; i < s.audioAge.size(); ++i)
+            s.haveCommitAge = true;
+            for (std::size_t i = 0; i < s.commitAge.size(); ++i)
             {
-                s.audioAge[i] = _ageBuckets[i].load(std::memory_order_relaxed);
+                s.commitAge[i] = _ageBuckets[i].load(std::memory_order_relaxed);
             }
-            s.audioAgeNs = _ageNs.load(std::memory_order_relaxed);
-            s.audioAgeMaxNs = std::max(_ageMaxNs.load(std::memory_order_relaxed), _ageMaxPrevNs.load(std::memory_order_relaxed));
+            s.commitAgeNs = _ageNs.load(std::memory_order_relaxed);
+            s.commitAgeMaxNs = std::max(_ageMaxNs.load(std::memory_order_relaxed), _ageMaxPrevNs.load(std::memory_order_relaxed));
         }
         return s;
     }

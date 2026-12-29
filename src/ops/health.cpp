@@ -49,6 +49,10 @@ namespace mxlgw::ops
         {
             r.reasons.push_back("clock_mismatch");
         }
+        if (!in.setupMode && !in.timingTrusted)
+        {
+            r.warnings.push_back("timing_untrusted");
+        }
         if (!in.domainsOk)
         {
             r.reasons.push_back("mxl_domain_error");

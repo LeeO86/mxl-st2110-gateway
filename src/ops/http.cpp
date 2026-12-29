@@ -2,8 +2,11 @@
 #include "ops/http.hpp"
 
 #include <cctype>
+#include <cerrno>
 #include <cstdlib>
+#include <system_error>
 
+#include "util/logging.hpp"
 #include "util/strings.hpp"
 
 namespace mxlgw::ops
@@ -126,7 +129,16 @@ namespace mxlgw::ops
                 continue;
             }
             request.params = std::move(params);
-            return route.handler(request);
+            try
+            {
+                return route.handler(request);
+            }
+            catch (std::system_error const& ex)
+            {
+                bool const full = ex.code() == std::errc::no_space_on_device || ex.code().value() == EDQUOT;
+                log::error("request_failed", {{"method", method}, {"path", request.path}, {"error", ex.what()}});
+                return HttpResponse::error(full ? 507 : 500, full ? "no space left on the disk, the change was not saved" : ex.what());
+            }
         }
         if (pathMatched)
         {

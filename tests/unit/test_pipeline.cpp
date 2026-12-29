@@ -33,6 +33,7 @@
 #include "mxlbridge/reader.hpp"
 #include "mxlbridge/writer.hpp"
 #include "timing/rtpclock.hpp"
+#include "util/threading.hpp"
 
 using namespace mxlgw;
 using namespace std::chrono_literals;
@@ -1047,6 +1048,7 @@ TEST_CASE("pipeline: an incomplete frame handed over behind its complete success
         // What a reader gets for the frame with the missing packets: an invalid grain.
         REQUIRE(reader->getNonBlocking(k - 1, info, payload) == MXL_STATUS_OK);
         CHECK((info.flags & MXL_GRAIN_FLAG_INVALID) != 0);
+        CHECK(info.validSlices == 0);
     };
     constexpr std::uint64_t pairs = 10;
     rx.handOver(rate, first, true);
@@ -1058,6 +1060,9 @@ TEST_CASE("pipeline: an incomplete frame handed over behind its complete success
     CHECK(e.grainsWritten == pairs + 1);
     CHECK(e.writeErrors == 0);
     CHECK(e.writerResyncs == 0);
+    // The picture age: one observation per written grain, none for the late ones.
+    CHECK(e.haveCommitAge);
+    CHECK(std::accumulate(e.commitAge.begin(), e.commitAge.end(), std::uint64_t{0}) == e.grainsWritten);
 
     // Still a write error: a complete frame behind the last committed grain (timestamps that went back).
     rx.handOver(rate, first + 2 * pairs - 4, true);
@@ -1065,6 +1070,9 @@ TEST_CASE("pipeline: an incomplete frame handed over behind its complete success
     // And an incomplete frame far behind (not MTL's late hand-over).
     rx.handOver(rate, first + 2 * pairs - 4, false);
     REQUIRE(waitFor([&] { return h.essence(581).writeErrors == 2; }, 1s));
+    // And a second frame on the index of the last grain: two frames with one timestamp.
+    rx.handOver(rate, first + 2 * pairs, false);
+    REQUIRE(waitFor([&] { return h.essence(581).writeErrors == 3; }, 1s));
     // Two incomplete frames in a row: the first is written as an invalid grain in its place.
     auto const k = first + 2 * pairs + 3;
     media::sleepUntilTai(timing::indexToTimestamp(rate, k));
@@ -1073,7 +1081,8 @@ TEST_CASE("pipeline: an incomplete frame handed over behind its complete success
     rx.handOver(rate, k - 1, false);
     REQUIRE(waitFor([&] { return h.essence(581).grainsWritten == pairs + 3; }, 1s));
     REQUIRE(waitFor([&] { return rx.idle(); }, 1s));
-    CHECK(h.essence(581).writeErrors == 2);
+    CHECK(h.essence(581).writeErrors == 3);
+    CHECK(util::realtimeActive().has_value());
 }
 
 TEST_CASE("pipeline: a sender switched off while the signal stopped in the middle of a frame takes its flow off the disk")

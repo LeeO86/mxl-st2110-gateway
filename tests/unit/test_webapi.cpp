@@ -3,8 +3,10 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <set>
+#include <system_error>
 #include <thread>
 
 #include "app/services.hpp"
@@ -280,6 +282,27 @@ TEST_CASE("group create, edit, duplicate and delete apply live (§9.3)")
     CHECK(api.call("DELETE", "/api/groups/" + uid).status == 404);
     CHECK(api.file()["groups"].size() == 3);
     CHECK(api.services->applied == 6);
+}
+
+TEST_CASE("a full disk answers 507, another system error 500, both with a JSON body")
+{
+    ops::Router r;
+    r.add("PUT", "/full", [](ops::HttpRequest const&) -> ops::HttpResponse { throw std::system_error(ENOSPC, std::generic_category(), "write x"); });
+    r.add("PUT", "/quota", [](ops::HttpRequest const&) -> ops::HttpResponse { throw std::system_error(EDQUOT, std::generic_category(), "write x"); });
+    r.add("PUT", "/denied", [](ops::HttpRequest const&) -> ops::HttpResponse { throw std::system_error(EACCES, std::generic_category(), "write x"); });
+    auto const put = [&](std::string const& path)
+    {
+        ops::HttpRequest req;
+        req.method = "PUT";
+        req.path = path;
+        return *r.dispatch(req);
+    };
+    CHECK(put("/full").status == 507);
+    CHECK(json::parse(put("/full").body).contains("error"));
+    CHECK(put("/quota").status == 507);
+    CHECK(put("/denied").status == 500);
+    // The configuration is written with atomicWrite: its errors carry the code.
+    CHECK_THROWS_AS(util::atomicWrite("/proc/self/none/x", "{}"), std::system_error);
 }
 
 TEST_CASE("mutating requests: content type and same-origin (§10)")

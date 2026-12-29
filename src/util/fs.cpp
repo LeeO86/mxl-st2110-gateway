@@ -7,7 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
-#include <stdexcept>
+#include <system_error>
 
 #include <fcntl.h>
 #include <sys/resource.h>
@@ -62,7 +62,7 @@ namespace mxlgw::util
 
         void throwErrno(std::string const& what)
         {
-            throw std::runtime_error(what + ": " + std::strerror(errno));
+            throw std::system_error(errno, std::generic_category(), what);
         }
     }
 

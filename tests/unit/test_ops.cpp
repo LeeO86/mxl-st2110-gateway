@@ -108,6 +108,10 @@ TEST_CASE("readiness reasons (§10)")
     in.nmosRegistered = true;
     CHECK(evaluateReadiness(in).ready);
     CHECK_FALSE(evaluateReadiness(in).toJson().contains("nmos_registered")); // no registry configured
+    in.timingTrusted = false;                                                // a wrong kernel TAI offset is a warning: the gateway starts and serves
+    CHECK(evaluateReadiness(in).ready);
+    CHECK(evaluateReadiness(in).warnings == std::vector<std::string>{"timing_untrusted"});
+    in.timingTrusted = true;
 
     in.ptpLocked = false;
     auto r = evaluateReadiness(in);

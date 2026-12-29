@@ -64,7 +64,10 @@ namespace mxlgw::group
     /// Bucket upper bounds of `mxl_st2110_gateway_ingest_audio_commit_age_seconds`, in ns.
     inline constexpr std::array<std::int64_t, 12> audioAgeBoundsNs{250'000,   500'000,    1'000'000,  2'000'000,  3'000'000,  5'000'000,
                                                                    7'500'000, 10'000'000, 15'000'000, 20'000'000, 50'000'000, 100'000'000};
-    using AudioAgeBuckets = std::array<std::uint64_t, audioAgeBoundsNs.size() + 1>;
+    /// The same for `mxl_st2110_gateway_ingest_video_commit_age_seconds`: a frame is sent over a whole frame time.
+    inline constexpr std::array<std::int64_t, 12> videoAgeBoundsNs{5'000'000,  10'000'000, 15'000'000, 20'000'000, 25'000'000,  30'000'000,
+                                                                   35'000'000, 40'000'000, 45'000'000, 60'000'000, 100'000'000, 200'000'000};
+    using CommitAgeBuckets = std::array<std::uint64_t, audioAgeBoundsNs.size() + 1>;
 
     /// Point-in-time view of one essence for /api/status and /metrics.
     struct EssenceSnapshot
@@ -93,11 +96,11 @@ namespace mxlgw::group
         std::optional<std::int64_t> originAgeNs;
         WorkerLoopBuckets workerLoop{}; // worker busy time per iteration (outside its wait for the next frame)
         std::int64_t workerLoopNs = 0;  // sum of those times
-        // Audio ingest: TAI at each MXL commit minus the TAI of the end of the block committed.
-        bool haveAudioAge = false;
-        AudioAgeBuckets audioAge{};
-        std::int64_t audioAgeNs = 0;    // sum
-        std::int64_t audioAgeMaxNs = 0; // largest of the last 10 to 20 s
+        // Ingest: TAI at each MXL commit minus the TAI of the end of the audio block / the origin time of the video frame.
+        bool haveCommitAge = false;
+        CommitAgeBuckets commitAge{};
+        std::int64_t commitAgeNs = 0;    // sum
+        std::int64_t commitAgeMaxNs = 0; // largest of the last 10 to 20 s
 
         // egress
         bool mxlReceiverActive = false;

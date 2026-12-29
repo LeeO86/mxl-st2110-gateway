@@ -73,6 +73,8 @@ namespace mxlgw::app
                 j["frames_sent"] = e.tx.framesComplete;
                 j["late_frames"] = e.tx.framesLate + e.txDropped;
                 j["packets"] = e.tx.packets;
+                j["legs"] = json::array(
+                    {{{"packets", e.tx.legs[0].packets}, {"bytes", e.tx.legs[0].bytes}}, {{"packets", e.tx.legs[1].packets}, {"bytes", e.tx.legs[1].bytes}}});
                 j["grains_read"] = e.grainsRead;
                 j["read_timeouts"] = e.readTimeouts;
                 j["late_reads"] = e.lateReads;
@@ -287,6 +289,13 @@ namespace mxlgw::app
                 {
                     log::warn("preflight_warning", {{"check", c.id}, {"message", c.message}, {"anchor", c.anchor}});
                 }
+            }
+            // Not an end of the start: the gateway works, but its grain indices do not fit those of other hosts.
+            if (auto const tai = ops::kernelTaiOffset(); tai != ops::taiUtcOffset && cfg.ptp.mode != config::PtpMode::BuiltinPhc2sys)
+            {
+                log::error("timing_untrusted", {{"kernel_tai_offset_s", tai},
+                                                {"expected_s", ops::taiUtcOffset},
+                                                {"details", "set the TAI offset of the host kernel (README, tai-offset)"}});
             }
             if (_options.preflightOnly)
             {
@@ -1331,6 +1340,7 @@ namespace mxlgw::app
         in.st2110RegistryConfigured = _st2110Node && cfg.node.st2110.registry.configured();
         in.st2110Registered = _st2110Node && _st2110Node->registered();
         in.st2110RegisteredOnce = _st2110Node && _st2110Node->registeredOnce();
+        in.timingTrusted = ops::kernelTaiOffset() == ops::taiUtcOffset;
         in.shuttingDown = _stopRequested.load();
         auto r = ops::evaluateReadiness(in);
         if (restartRequired())
@@ -1422,6 +1432,8 @@ namespace mxlgw::app
         ops::MetricsInput in;
         in.ready = readiness().ready;
         in.restartRequired = restartRequired();
+        in.timingTrusted = ops::kernelTaiOffset() == ops::taiUtcOffset;
+        in.realtimeActive = util::realtimeActive();
         if (_backend)
         {
             in.backend = _backend->status();
