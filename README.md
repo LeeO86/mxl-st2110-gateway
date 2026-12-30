@@ -59,7 +59,7 @@ docker compose up -d
 ```yaml
 services:
   mxl-st2110-gateway:
-    image: ${MXLGW_IMAGE:-ghcr.io/leeo86/mxl-st2110-gateway:1.1.5}
+    image: ${MXLGW_IMAGE:-ghcr.io/leeo86/mxl-st2110-gateway:1.2.0}
     container_name: mxl-st2110-gateway
     restart: unless-stopped
     init: true
@@ -93,7 +93,7 @@ services:
       start_period: 60s
 ```
 
-Without a configuration file the gateway starts in **setup mode**: only the admin UI runs at `http://<host>:8080/admin/`, `/readyz` reports `unconfigured`. Configure the NIC (PCI addresses, IPs) on the *Network* tab, restart, then create groups on the *Groups* tab. Image tags: `1.2.3`, `1.2`, `1`, `latest` for releases (never moved, except the floating `1.2`, `1` and `latest`); `nightly-dev` for the newest `main` build; `git-<sha7>` for every commit pushed to `main` (written once, never moved).
+Without a configuration file the gateway starts in **setup mode**: only the admin UI runs at `http://<host>:8080/admin/`, `/readyz` reports `unconfigured`. Configure the NIC (PCI addresses, IPs) on the *Network* tab, restart, then create groups on the *Groups* tab. Image tags: `X.Y.Z` (never moved) and `latest` for releases; `nightly-dev` for the newest `main` build; `git-<sha7>` for every commit pushed to `main` (written once, never moved).
 
 **Why host networking:** the media ports are owned by DPDK and are not visible to Docker networking, and both NMOS nodes announce the host's IPv4 address (`NMOS_HOST_ADDRESS`, default the default-route interface's address). With a bridge network, map `NMOS_PORT` and `NMOS_PORT + 1` and set `NMOS_HOST_ADDRESS` (and `node.public_port` behind a port mapping) to what controllers reach ([Port usage](#port-usage-and-co-location)). DNS-SD is off by default, so no Avahi or D-Bus is needed; with `NMOS_DNS_SD=true` mount `/run/dbus` and `/run/avahi-daemon` and, on AppArmor hosts, add `security_opt: ["apparmor=unconfined"]`.
 
@@ -377,6 +377,7 @@ Logs are JSON lines on stdout (`ts`, `level`, `event`, fields; `MXLGW_LOG_FORMAT
 
 - One NIC per container with one 2022-7 port pair; the NIC itself is not a redundant element.
 - Fixed formats per essence: 1920×1080 or 3840×2160 (progressive; 1080i at 25/1 and 30000/1001), 10-bit 4:2:2; audio L16/L24 48 kHz with 1 ms or 125 µs packets; ANC per RFC 8331 with MTL's limits (20 packets, 8-bit UDW per frame). An SDP with another format is rejected (400); there is no "follow the SDP".
+- An IS-05 change of one ST 2022-7 leg (address or port) costs one incomplete video frame: MTL sets up both legs again, so the unchanged leg is gone for a moment too. After that the stream is complete again, also with one leg only.
 - No ST 2110-22, no 720p, no sample-rate conversion or drift compensation: sources must be locked to the same grandmaster (drift is reported as `degraded`).
 - No authentication on the UI/API (management network only); TLS is optional.
 - The `kernel` and `mock` backends are for tests only (no pacing, no hardware PTP).

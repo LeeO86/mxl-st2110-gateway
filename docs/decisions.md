@@ -282,7 +282,7 @@ Consequence: SPECIFICATION C4, §5.8 and §17.1 changed from 5 s to 2 s. `mxl_st
 
 Context: packets for a media port that no receiver takes go to MTL's system queue; MTL only logs the first packet of each such stream at INFO, which the gateway shows at debug level. A flood of them was invisible. MTL has no API for it.
 Decision: patch 0013 adds one counter per port in MTL's detection path and `mtl_cni_unmatched_udp()`. The gateway exports it as `mxl_st2110_gateway_nic_rx_unknown_stream_packets_total{port}` and logs `rx_unknown_stream` (warning, at most once per minute per port) while it rises. Without the patch (`MTL_HAS_CNI_UNMATCHED_UDP` undefined) the metric stays 0.
-Consequence: one more MTL patch to carry. Not tested on hardware yet: the lab has no DPDK port; the patch compiles and the gateway side is unit-tested.
+Consequence: one more MTL patch to carry. Tested on an E810 in December 2026: the counter follows the rate of an unknown stream.
 
 ### 2026-12-29 — Domain id mismatch ends the start
 - Context: an output directory whose `domain_def.json` has another id than the configured one may belong to another function. The gateway used it with an error in the log, so two functions could write and clean up one domain.
