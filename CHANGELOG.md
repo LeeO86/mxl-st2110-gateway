@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-30
+
+MXL Senders can be switched off and on one by one, and lost or unknown streams are easier to see. Please read the changes below before the update.
+
+Tested on an Intel E810 with ST 2022-7: receive, senders off and on, unknown streams, one leg on a wrong port, stop, and one hour without loss. Not tested: a real link failure, and sending with one leg down.
+
+Known limit, not new: an IS-05 change of one ST 2022-7 leg costs one video frame, see README "Limitations".
+
 ### Changes to know before the update
 
 - **Another domain id ends the start.** If the output directory has a `domain_def.json` with another id than the configured one (`MXL_OUTPUT_DOMAIN_ID`, `MXLGW_MXL_DOMAIN_<NAME>_ID` or `mxl.domains[].id`), the gateway stops with exit 78 (`domain_id_mismatch`) and writes nothing. Before, it logged an error and used the id of the file. Without a configured id, or with an id that only comes from `NMOS_SEED`, nothing changes. Before the update, look for `domain_id_mismatch` in the log of 1.1.5. Validating, saving or importing a configuration with such an id is refused with the reason.
@@ -28,7 +36,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `docs/acceptance.md`: how to test the E810 without root.
 - Warning `duplicate_label` in the log, in `/readyz` and in the UI.
 - The image has a list of the third-party software with versions and license texts: `/usr/share/doc/mxl-st2110-gateway/THIRD_PARTY_LICENSES.md`. The label `org.opencontainers.image.licenses` is now `MIT AND LicenseRef-Intel-ice-DDP`, because Intel's firmware package for the E810 has its own licence.
-- Metric `mxl_st2110_gateway_nic_rx_unknown_stream_packets_total` (per port): UDP packets for a media port that no receiver takes (unknown destination address or port). `/api/status` shows it as `rx_unknown_stream` per port, and the log has one warning `rx_unknown_stream` per minute at most while it rises. Before, such a stream was only visible in the debug log. Needs the new MTL patch `0013-cni-unmatched-udp-counter.patch`; not tested on hardware yet.
+- Metric `mxl_st2110_gateway_nic_rx_unknown_stream_packets_total` (per port): UDP packets for a media port that no receiver takes (unknown destination address or port). `/api/status` shows it as `rx_unknown_stream` per port, and the log has one warning `rx_unknown_stream` per minute at most while it rises. Before, such a stream was only visible in the debug log. Needs the new MTL patch `0013-cni-unmatched-udp-counter.patch`.
 - `/readyz` body: `"nmos_registered"` (only with a registry configured) and the warnings `nmos_registration_lost` / `st2110_nmos_registration_lost`.
 - `docs/contract-conformance.md`: the media function contract, requirement by requirement, with status and evidence.
 
