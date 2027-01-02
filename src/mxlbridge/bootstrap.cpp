@@ -72,7 +72,7 @@ namespace mxlgw::mxlbridge
                                  {{"domain", domain.name}, {"path", domain.path}, {"reason", "basename"}});
         }
         auto const defPath = domainDefPath(domain.path);
-        auto const existingText = util::readFile(defPath);
+        auto const existingText = util::readDefinition(defPath);
         std::optional<DomainDef> existing;
         if (existingText)
         {

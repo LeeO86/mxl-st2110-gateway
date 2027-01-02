@@ -254,6 +254,7 @@ namespace mxlgw::nmosnode
                 auto& api = _server->api_routers[{{}, nmos::fields::node_port(_model.settings)}];
                 mountGatewayRoutes(api, *_setup.routes, _model.settings, nmosGate(), true);
             }
+            limitRequestBodies(*_server, nmosGate());
             {
                 auto lock = _model.write_lock();
                 buildNode();

@@ -4,6 +4,8 @@
 #include <filesystem>
 #include <map>
 
+#include <unistd.h>
+
 #include "util/fs.hpp"
 #include "util/strings.hpp"
 
@@ -27,7 +29,7 @@ namespace mxlgw::mxlbridge
 
         std::optional<DomainEntry> inspect(std::string const& path, SkippedDomain& skipped)
         {
-            auto const defText = util::readFile(domainDefPath(path));
+            auto const defText = util::readDefinition(domainDefPath(path));
             if (!defText)
             {
                 skipped = {path, "no domain_def.json"};
@@ -119,7 +121,7 @@ namespace mxlgw::mxlbridge
             entry.path = it->path().string();
             if (readDefs)
             {
-                if (auto const text = util::readFile((it->path() / "flow_def.json").string()))
+                if (auto const text = util::readDefinition((it->path() / "flow_def.json").string()))
                 {
                     try
                     {
@@ -133,6 +135,21 @@ namespace mxlgw::mxlbridge
             out.push_back(std::move(entry));
         }
         return out;
+    }
+
+    bool removeDomain(std::string const& domainPath)
+    {
+        std::error_code ec;
+        for (fs::directory_iterator it(domainPath, ec), end; !ec && it != end; it.increment(ec))
+        {
+            auto const name = it->path().filename().string();
+            if (util::endsWith(name, ".mxl-flow") || name.rfind(".mxl-tmp-", 0) == 0 || name == "options.json" || name == "domain_def.json")
+            {
+                std::error_code ignored; // what stays keeps the directory, see below
+                fs::remove_all(it->path(), ignored);
+            }
+        }
+        return ::rmdir(domainPath.c_str()) == 0;
     }
 
     ScanResult scanDomains(std::optional<std::string> const& scanPath, std::vector<ConfiguredDomainRef> const& configured)

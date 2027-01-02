@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include <mxl/flow.h>
 
@@ -124,6 +125,25 @@ namespace mxlgw::group
         std::int64_t lastGoodSteady = 0;
         std::optional<std::int64_t> nextBlock; // audio: the next block to hand to MTL
         bool isAudio() const { return type == config::EssenceType::Audio; }
+
+        /// Largest read offset with which the attached flow still has the data: a reader gets the grains
+        /// head - grainCount + 2 … head, and at the end of period i the head may already be at i + 1.
+        std::int64_t maxReadOffsetNs() const
+        {
+            if (grains)
+            {
+                auto const count = static_cast<std::int64_t>(grains->configInfo().discrete.grainCount);
+                return static_cast<std::int64_t>(timing::indexToTimestamp(rate, static_cast<std::uint64_t>(std::max<std::int64_t>(count - 3, 0))));
+            }
+            if (samples)
+            {
+                // The head moves by the writer's batch.
+                auto const spare = static_cast<std::int64_t>(samples->maxReadLength()) - audio.samplesPerBlock() -
+                                   static_cast<std::int64_t>(samples->configInfo().common.maxCommitBatchSizeHint);
+                return std::max<std::int64_t>(spare, 0) * 1'000'000'000 / audio.sampleRate;
+            }
+            return std::numeric_limits<std::int64_t>::max();
+        }
 
         // counters
         std::atomic<std::uint64_t> grainsRead{0};
@@ -287,6 +307,13 @@ namespace mxlgw::group
         {
             m = std::max(m, e->readOffsetNs.load());
         }
+        for (auto const& e : _essences)
+        {
+            if (!e->isAudio())
+            {
+                m = std::min(m, e->maxReadOffsetNs());
+            }
+        }
         return m;
     }
 
@@ -440,6 +467,12 @@ namespace mxlgw::group
                                           {"domain_id", r.domain.id.toString()},
                                           {"domain_path", r.domain.path},
                                           {"domain_kind", mxlbridge::toName(r.domain.kind)}});
+        if (auto const limit = e.maxReadOffsetNs(); e.readOffsetNs.load() > limit)
+        {
+            log::warn(
+                "mxl_read_offset_limited",
+                {{"group", _spec.group.label}, {"essence", e.label}, {"mxl_flow_id", flowId}, {"read_offset_ns", e.readOffsetNs.load()}, {"limit_ns", limit}});
+        }
     }
 
     void EgressGroup::reconcileTx(Essence& e)
@@ -869,7 +902,8 @@ namespace mxlgw::group
         }
         // A block reaches MTL at the latest one block plus the TX lead before its transmit time: st30p drops a
         // block that its transport picks up one block period after that time.
-        timing::AudioBlockSchedule const plan{n, e.audio.sampleRate, e.readOffsetNs.load(), _outputDelayNs, _spec.txLeadNs + e.audio.blockDurationNs()};
+        timing::AudioBlockSchedule const plan{n, e.audio.sampleRate, std::min(e.readOffsetNs.load(), e.maxReadOffsetNs()), _outputDelayNs,
+                                              _spec.txLeadNs + e.audio.blockDurationNs()};
         if (!e.nextBlock)
         {
             e.nextBlock = plan.lastDue(now);

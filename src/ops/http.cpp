@@ -18,12 +18,18 @@ namespace mxlgw::ops
             return util::split(path, '/');
         }
 
-        std::string hostOfOrigin(std::string const& origin)
+        /// Lower case, the first host of a proxy's list, without the default ports.
+        std::string normalHost(std::string const& text)
         {
-            auto const scheme = origin.find("://");
-            auto start = scheme == std::string::npos ? 0 : scheme + 3;
-            auto const end = origin.find('/', start);
-            return util::toLower(origin.substr(start, end == std::string::npos ? std::string::npos : end - start));
+            auto host = util::toLower(text.substr(0, text.find_first_of(", \t")));
+            for (std::string const port : {":80", ":443"})
+            {
+                if (util::endsWith(host, port))
+                {
+                    return host.substr(0, host.size() - port.size());
+                }
+            }
+            return host;
         }
     }
 
@@ -170,6 +176,21 @@ namespace mxlgw::ops
         return out;
     }
 
+    bool originAllowed(std::string const& origin, std::string const& host, std::string const& forwardedHost)
+    {
+        if (origin.empty())
+        {
+            return true;
+        }
+        auto const scheme = origin.find("://");
+        if (scheme == std::string::npos || origin.find_first_of(", \t") != std::string::npos)
+        {
+            return false;
+        }
+        auto const site = normalHost(origin.substr(scheme + 3));
+        return !site.empty() && (site == normalHost(host) || site == normalHost(forwardedHost));
+    }
+
     std::optional<HttpResponse> checkMutatingRequest(HttpRequest const& request)
     {
         auto const ct = util::toLower(request.header("content-type").value_or(""));
@@ -177,13 +198,9 @@ namespace mxlgw::ops
         {
             return HttpResponse::error(415, "Content-Type must be application/json");
         }
-        if (auto const origin = request.header("origin"); origin && !origin->empty() && *origin != "null")
+        if (!originAllowed(request.header("origin").value_or(""), request.header("host").value_or(""), request.header("x-forwarded-host").value_or("")))
         {
-            auto const host = util::toLower(request.header("host").value_or(""));
-            if (hostOfOrigin(*origin) != host)
-            {
-                return HttpResponse::error(403, "cross-origin request rejected");
-            }
+            return HttpResponse::error(403, "cross-origin request rejected");
         }
         return std::nullopt;
     }

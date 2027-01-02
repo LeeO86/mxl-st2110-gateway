@@ -73,6 +73,36 @@ TEST_CASE("video flow definition (BCP-007-03 example shape)")
     CHECK(compareVideo(noMode, f).empty()); // absent = progressive
 }
 
+TEST_CASE("flow definition: whole numbers within limits and a rate above 0")
+{
+    config::VideoFormat f;
+    auto const j = videoFlowDef(identity(), f);
+    auto const differences = [&](char const* path, nlohmann::json value)
+    {
+        auto def = j;
+        def[nlohmann::json::json_pointer(path)] = std::move(value);
+        return compareVideo(def, f).size();
+    };
+    CHECK(differences("/frame_width", 1920.0) == 0);
+    CHECK(differences("/frame_width", 1920.9) == 1);
+    CHECK(differences("/frame_height", 1e300) == 1);
+    CHECK(differences("/frame_height", -1080) == 1);
+    CHECK(differences("/frame_height", 1080 + (std::int64_t{1} << 32)) == 1);
+    CHECK(differences("/frame_height", "1080") == 1);
+    CHECK(differences("/grain_rate", {{"numerator", 50}}) == 0);
+    CHECK(differences("/grain_rate", {{"numerator", 0}, {"denominator", 0}}) == 1);
+    CHECK(differences("/grain_rate", {{"numerator", -50}, {"denominator", -1}}) == 1);
+    CHECK(differences("/grain_rate", {{"numerator", 50.5}, {"denominator", 1}}) == 1);
+    CHECK(differences("/grain_rate", {{"numerator", 50}, {"denominator", "1"}}) == 1);
+    CHECK(differences("/grain_rate", {{"numerator", 1e300}, {"denominator", 1e300}}) == 1);
+
+    config::AudioFormat a;
+    auto audio = audioFlowDef(identity(), a);
+    REQUIRE(compareAudio(audio, a).empty());
+    audio["sample_rate"] = {{"numerator", 0}, {"denominator", 0}};
+    CHECK(compareAudio(audio, a).size() == 1);
+}
+
 TEST_CASE("audio and data flow definitions")
 {
     config::AudioFormat a;

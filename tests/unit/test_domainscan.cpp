@@ -2,10 +2,12 @@
 #include <doctest/doctest.h>
 
 #include <filesystem>
+#include <set>
 
 #include "helpers.hpp"
 #include "mxlbridge/domaindef.hpp"
 #include "mxlbridge/domainscan.hpp"
+#include "util/fs.hpp"
 
 using namespace mxlgw;
 using namespace mxlgw::mxlbridge;
@@ -130,6 +132,51 @@ TEST_CASE("scan: identity from domain_def.json, classification, conflicts, no ne
     // Scan path missing: configured domains still accessible.
     auto const noScan = scanDomains(std::string("/nonexistent/path"), {{"main", root.file("main")}});
     CHECK(noScan.domains.size() == 1);
+}
+
+TEST_CASE("removeDomain takes what MXL and the gateway wrote; other files and the target of a link stay")
+{
+    testutil::TempDir root;
+    auto const fill = [&]
+    {
+        testutil::writeFile(root.file("gw/domain_def.json"), "{}");
+        testutil::writeFile(root.file("gw/options.json"), "{}");
+        testutil::writeFile(root.file("gw/aaaaaaaa-0000-4000-8000-000000000001.mxl-flow/flow_def.json"), "{}");
+        testutil::writeFile(root.file("gw/.mxl-tmp-abc/flow_def.json"), "{}");
+    };
+    fill();
+    CHECK(removeDomain(root.file("gw")));
+    CHECK_FALSE(std::filesystem::exists(root.file("gw")));
+
+    fill();
+    testutil::writeFile(root.file("gw/notes.txt"), "x");
+    testutil::writeFile(root.file("gw/data/file"), "x");
+    testutil::writeFile(root.file("elsewhere/file"), "x");
+    std::filesystem::create_directory_symlink(root.file("elsewhere"), root.file("gw/linked.mxl-flow"));
+    CHECK_FALSE(removeDomain(root.file("gw")));
+    std::set<std::string> left;
+    for (auto const& entry : std::filesystem::directory_iterator(root.file("gw")))
+    {
+        left.insert(entry.path().filename().string());
+    }
+    CHECK(left == std::set<std::string>{"notes.txt", "data"});
+    CHECK(std::filesystem::exists(root.file("gw/data/file")));
+    CHECK(std::filesystem::exists(root.file("elsewhere/file")));
+}
+
+TEST_CASE("definitions above 64 KiB are not read")
+{
+    testutil::TempDir root;
+    std::string const def = R"({"id": "b2b2b2b2-0000-4000-8000-00000000b002", "label": "x", "description": "", "tags": {}})";
+    auto const padded = [&](std::size_t size) { return def + std::string(size - def.size(), ' '); };
+    testutil::writeFile(root.file("def.json"), padded(util::maxDefinitionBytes));
+    CHECK(util::readDefinition(root.file("def.json")) == padded(util::maxDefinitionBytes));
+    testutil::writeFile(root.file("def.json"), "[" + std::string(4 * util::maxDefinitionBytes, ' ') + "]");
+    auto const text = util::readDefinition(root.file("def.json"));
+    REQUIRE(text.has_value());
+    CHECK(text->size() == util::maxDefinitionBytes);
+    CHECK_FALSE(nlohmann::json::accept(*text));
+    CHECK_FALSE(util::readDefinition(root.file("missing.json")).has_value());
 }
 
 TEST_CASE("non-tmpfs candidates are skipped")

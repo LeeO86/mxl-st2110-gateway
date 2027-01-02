@@ -123,6 +123,8 @@ json "$ST2110/x-nmos/connection/v1.1/single/senders/" 'len(j)' >/dev/null || fai
 [[ "$(curl -fsS "$BASE/admin/")" == "<!DOCTYPE html>"* ]] || fail "admin UI"
 [[ "$(json "$BASE/api/domains" 'j["configured"][0]["id"]')" == "$domain_id" ]] || fail "/api/domains"
 [[ "$(json "$BASE/api/v1/domains" 'j["configured"][0]["id"]')" == "$domain_id" ]] || fail "/api/v1/domains"
+curl -fsS -D - -o /dev/null -H 'Origin: http://other' "$BASE/x-nmos/node/v1.3/self" | grep -qi '^access-control-allow-origin: \*' || fail "no CORS on /x-nmos"
+! curl -fsS -D - -o /dev/null -H 'Origin: http://other' "$BASE/api/status" | grep -qi '^access-control' || fail "CORS on /api"
 wait_until 15 "/readyz 200 (no registry configured)" http_ok "$BASE/readyz"
 "$(dirname "$0")/check-metrics.sh" "$BASE/metrics"
 pass "configured gateway: MXL node :18180, ST 2110 node :18181"

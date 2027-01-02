@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -9,6 +10,13 @@ namespace mxlgw::util
 {
     /// Reads a whole file; nullopt if it cannot be opened.
     std::optional<std::string> readFile(std::string const& path);
+
+    /// Largest domain_def.json or flow_def.json that is read: other programs write them.
+    constexpr std::size_t maxDefinitionBytes = 64 * 1024;
+
+    /// Like readFile() for a domain_def.json or flow_def.json. Of a file above maxDefinitionBytes only the
+    /// start, which is not valid JSON.
+    std::optional<std::string> readDefinition(std::string const& path);
 
     /// Atomic replace: temp file in the same directory, fsync, rename, fsync of the directory.
     /// Throws std::runtime_error on failure. `mode` applies to the new file.

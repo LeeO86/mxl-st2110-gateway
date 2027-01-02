@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "mxlbridge/flowdef.hpp"
 
+#include <cmath>
+
 namespace mxlgw::mxlbridge
 {
     namespace
@@ -29,6 +31,21 @@ namespace mxlgw::mxlbridge
             return json{{"numerator", r.num}, {"denominator", r.den}};
         }
 
+        /// A whole number within 32 bits (1920 or 1920.0). Anything else is nullopt.
+        std::optional<std::int64_t> whole(json const& j, char const* key)
+        {
+            if (!j.contains(key) || !j[key].is_number())
+            {
+                return std::nullopt;
+            }
+            auto const value = j[key].get<double>();
+            if (!(std::abs(value) <= 2147483647.0) || value != std::floor(value))
+            {
+                return std::nullopt;
+            }
+            return static_cast<std::int64_t>(value);
+        }
+
         std::optional<util::Rational> readRational(json const& j, char const* key)
         {
             if (!j.contains(key) || !j[key].is_object())
@@ -36,14 +53,13 @@ namespace mxlgw::mxlbridge
                 return std::nullopt;
             }
             auto const& r = j[key];
-            if (!r.contains("numerator") || !r["numerator"].is_number())
+            auto const num = whole(r, "numerator");
+            auto const den = r.contains("denominator") ? whole(r, "denominator") : 1;
+            if (!num || !den || *num <= 0 || *den <= 0)
             {
                 return std::nullopt;
             }
-            util::Rational out;
-            out.num = r["numerator"].get<std::int64_t>();
-            out.den = r.contains("denominator") && r["denominator"].is_number() ? r["denominator"].get<std::int64_t>() : 1;
-            return out;
+            return util::Rational{*num, *den};
         }
 
         bool sameRate(util::Rational a, util::Rational b)
@@ -58,7 +74,7 @@ namespace mxlgw::mxlbridge
 
         std::int64_t integer(json const& j, char const* key)
         {
-            return j.contains(key) && j[key].is_number() ? j[key].get<std::int64_t>() : -1;
+            return whole(j, key).value_or(-1);
         }
     }
 

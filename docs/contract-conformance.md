@@ -66,7 +66,7 @@ Class: **gateway** (ST 2110 to and from MXL), permanent or per production.
 | MF-MXL-11 | met | `src/group/ingest_essence.cpp`: `writerOptions(n, n)` with the samples of one audio block |
 | MF-MXL-12 | met | lab table below; `late-flow.sh` (CI) |
 | MF-MXL-13 | met | `mxl_st2110_gateway_mxl_read_timeouts_total`, `…_mxl_late_reads_total`, `…_mxl_grains_invalid_total`, `…_mxl_flow_not_found_total` per essence |
-| MF-MXL-14 | met | `read_offset_grains` / `read_offset_ns` per essence, `MXL_READ_OFFSET_GRAINS` / `MXL_READ_OFFSET_MS` as default |
+| MF-MXL-14 | met | `read_offset_grains` / `read_offset_ns` per essence, `MXL_READ_OFFSET_GRAINS` / `MXL_READ_OFFSET_MS` as default; limited to the history of the flow (`tests/unit/test_pipeline.cpp`) |
 | MF-MXL-15 | met | `docker/Dockerfile` `MXL_REVISION`, checked against the clone |
 | MF-MXL-16 | n/a | a matter of the installation |
 | MF-MXL-17 | met | changelog 1.0.15 names the MXL change on its own |
@@ -163,7 +163,7 @@ No crash and no restart in any case; the looped-back output kept its rate of 50 
 | Id | Status | Evidence |
 |---|---|---|
 | MF-SHD-1 | met | `lifecycle.sh` (CI); lab: 1.6 s, exit 143, both nodes deleted, own domain removed |
-| MF-SHD-2 | met | `lifecycle.sh`: a sibling domain stays; lab: the source domain stayed |
+| MF-SHD-2 | met | `lifecycle.sh`: a sibling domain stays; `tests/unit/test_domainscan.cpp`: only MXL's files are removed; lab: the source domain stayed |
 | MF-SHD-3 | n/a | no child processes |
 | MF-SHD-4 | met | deregistration takes at most 3 s; a watchdog ends the process after the timeout. Lab: stop without a registry |
 | MF-SHD-5 | gap (not verified) | stale own flows are removed at start by design; a start after SIGKILL was not tested here |
@@ -238,7 +238,7 @@ No crash and no restart in any case; the looped-back output kept its rate of 50 
 | MF-SEC-2 | met for uid 1000, gap for dpdk | lab: `--cap-drop ALL --security-opt no-new-privileges`, uid 1000, mock backend: all tests of this table. `dpdk`: `IPC_LOCK`, `SYS_NICE`, `SYS_TIME` (only `builtin_phc2sys`) are documented with reasons; dropping all others as root is not tested |
 | MF-SEC-3 | gap (not verified) | not tested with a read-only root file system |
 | MF-SEC-4 | n/a | the gateway also writes |
-| MF-SEC-5 | n/a | the only upload is the configuration document (validated against the schema) |
+| MF-SEC-5 | n/a | the only upload is the configuration document (validated against the schema, at most 1 MiB) |
 | MF-RES-1 | gap | `performance.md` has the method and the targets, the results table is empty |
 | MF-RES-2 | met | lcores and worker CPUs come from the affinity (`nic.lcores` unset); README, decision "CPUs from the affinity" |
 | MF-RES-3 | n/a | no memory checks against the host |

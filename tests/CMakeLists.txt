@@ -48,6 +48,7 @@ if(MXLGW_HAVE_NMOS)
     add_executable(nmos-tests
         unit/test_main.cpp
         unit/test_sdp_parse.cpp
+        unit/test_http_server.cpp
     )
     target_include_directories(nmos-tests PRIVATE ${CMAKE_SOURCE_DIR}/third_party ${CMAKE_SOURCE_DIR}/tests)
     target_link_libraries(nmos-tests PRIVATE mxlgw-nmos)

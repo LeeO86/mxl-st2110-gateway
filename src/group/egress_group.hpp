@@ -80,6 +80,7 @@ namespace mxlgw::group
         void shortGrain(Essence& e, std::size_t grainSize);
         void markData(Essence& e, bool good, std::int64_t steadyNow);
         void publish(bool audio);
+        /// Largest read offset of the group, within the history of every attached video and ANC flow.
         std::int64_t maxReadOffset() const;
 
         EgressSpec _spec;

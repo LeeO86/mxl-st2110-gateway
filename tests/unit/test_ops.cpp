@@ -39,6 +39,24 @@ TEST_CASE("router: exact, params, prefix, 405, passthrough")
     CHECK(mounts.size() == 2);
 }
 
+TEST_CASE("originAllowed: no Origin, or the host the browser asked for")
+{
+    CHECK(originAllowed("", "gw:8080", ""));
+    CHECK(originAllowed("http://gw:8080", "gw:8080", ""));
+    CHECK(originAllowed("http://GW:8080", "gw:8080", ""));
+    CHECK(originAllowed("http://gw", "gw:80", ""));
+    CHECK(originAllowed("https://gw", "gw:443", ""));
+    CHECK(originAllowed("http://[::1]:8080", "[::1]:8080", ""));
+    CHECK(originAllowed("https://gw.example", "10.0.0.1:8080", "gw.example, proxy"));
+    CHECK_FALSE(originAllowed("http://other:8080", "gw:8080", ""));
+    CHECK_FALSE(originAllowed("http://gw:8081", "gw:8080", ""));
+    CHECK_FALSE(originAllowed("http://gw:8080.other", "gw:8080", ""));
+    CHECK_FALSE(originAllowed("null", "gw:8080", ""));
+    CHECK_FALSE(originAllowed("null", "null", ""));
+    CHECK_FALSE(originAllowed("http://", "", ""));
+    CHECK_FALSE(originAllowed("http://gw:8080 http://other", "gw:8080", ""));
+}
+
 TEST_CASE("request helpers and mutating-request checks")
 {
     HttpRequest q;
@@ -57,6 +75,13 @@ TEST_CASE("request helpers and mutating-request checks")
     CHECK(checkMutatingRequest(q)->status == 403);
     q.headers["content-type"] = "text/plain";
     CHECK(checkMutatingRequest(q)->status == 415);
+    q.headers["content-type"] = "application/json";
+    q.headers["origin"] = "null";
+    CHECK(checkMutatingRequest(q)->status == 403);
+    q.headers["origin"] = "https://gateway.example";
+    CHECK(checkMutatingRequest(q)->status == 403);
+    q.headers["x-forwarded-host"] = "gateway.example";
+    CHECK_FALSE(checkMutatingRequest(q));
     CHECK(percentDecode("a+b%20c%zz") == "a b c%zz");
     auto const e = HttpResponse::error(400, "bad", {{"x", 1}});
     CHECK(nlohmann::json::parse(e.body)["details"]["x"] == 1);
