@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changes to know before the update
+
+- **A reverse proxy must pass `Host` or `X-Forwarded-Host` as the browser sent it**, with a port other than 80 and 443. A change in `/api` from a page whose `Origin` is neither of them is answered with 403; `Origin: null` too. Requests without an `Origin` (scripts, probes) work as before.
+- `/api`, `/admin`, `/metrics` and the probes no longer send CORS headers, so a page of another site cannot read them. `/x-nmos` keeps CORS. A browser that opens an `/api` address now shows plain JSON, without nmos-cpp's HTML view.
+- **A request body has at most 1 MiB** (413 above that), on all ports and also for `/x-nmos`.
+- **A read offset longer than the history of the flow is limited to what the flow still holds**, with the warning `mxl_read_offset_limited`. The output delay does not change.
+- `MXL_CLEANUP_ON_EXIT=true` removes only the files of MXL and the gateway from its domains. When there are other files, they and the directory stay, with the warning `mxl_domain_directory_kept`.
+
+### Fixed
+
+- Checks of a `flow_def.json`: whole numbers, a rate above 0, at most 64 KiB. Otherwise the flow is `format_mismatch`; the gateway tries again and goes on by itself when the file is right. A `domain_def.json` above 64 KiB is skipped.
+- A request is handled when its whole body is there; an incomplete one is answered with 400.
+- `/livez` and all other routes answer while other clients are still sending their requests.
+
 ## [1.2.0] - 2026-12-30
 
 MXL Senders can be switched off and on one by one, and lost or unknown streams are easier to see. Please read the changes below before the update.

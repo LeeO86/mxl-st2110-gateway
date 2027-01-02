@@ -78,6 +78,19 @@ namespace mxlgw::util
         return ss.str();
     }
 
+    std::optional<std::string> readDefinition(std::string const& path)
+    {
+        std::ifstream in(path, std::ios::binary);
+        if (!in)
+        {
+            return std::nullopt;
+        }
+        std::string text(maxDefinitionBytes, '\0');
+        in.read(text.data(), static_cast<std::streamsize>(text.size()));
+        text.resize(static_cast<std::size_t>(in.gcount()));
+        return text;
+    }
+
     void atomicWrite(std::string const& path, std::string const& content, unsigned mode)
     {
         std::filesystem::path const target{path};

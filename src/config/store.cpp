@@ -183,7 +183,7 @@ namespace mxlgw::config
         for (std::size_t i = 0; i < domains.size(); ++i)
         {
             auto const path = mxlbridge::domainDefPath(domains[i].path);
-            auto const text = domains[i].id ? util::readFile(path) : std::nullopt;
+            auto const text = domains[i].id ? util::readDefinition(path) : std::nullopt;
             std::string ignored;
             auto const existing = text ? mxlbridge::parseDomainDef(*text, ignored) : std::nullopt;
             if (existing && existing->id != *domains[i].id)

@@ -3,6 +3,7 @@
 
 #include <array>
 #include <csignal>
+#include <cstring>
 #include <filesystem>
 #include <iostream>
 
@@ -640,7 +641,7 @@ namespace mxlgw::app
                 skip("the domain is the MXL root");
                 continue;
             }
-            auto const text = util::readFile(mxlbridge::domainDefPath(b.path));
+            auto const text = util::readDefinition(mxlbridge::domainDefPath(b.path));
             std::string error;
             auto const def = text ? mxlbridge::parseDomainDef(*text, error) : std::nullopt;
             if (!def || def->id != b.id)
@@ -665,10 +666,9 @@ namespace mxlgw::app
                 skip("another process still writes into the domain");
                 continue;
             }
-            std::filesystem::remove_all(b.path, ec);
-            if (ec && std::filesystem::exists(b.path))
+            if (!mxlbridge::removeDomain(b.path))
             {
-                log::warn("mxl_domain_cleanup_failed", {{"domain", b.name}, {"path", b.path}, {"error", ec.message()}});
+                log::warn("mxl_domain_directory_kept", {{"domain", b.name}, {"path", b.path}, {"reason", std::strerror(errno)}});
                 continue;
             }
             log::info("mxl_domain_removed_on_exit", {{"domain", b.name}, {"path", b.path}, {"id", b.id.toString()}});
@@ -778,7 +778,7 @@ namespace mxlgw::app
         {
             return {}; // not-yet-existing flows are accepted (§6.4); the essence waits
         }
-        auto const text = util::readFile(mxlbridge::flowDirPath(domain->path, flowId) + "/flow_def.json");
+        auto const text = util::readDefinition(mxlbridge::flowDirPath(domain->path, flowId) + "/flow_def.json");
         if (!text)
         {
             return {};

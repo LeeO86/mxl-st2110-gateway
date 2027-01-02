@@ -255,6 +255,17 @@ TEST_CASE("SIGTERM: exit 143, own domain removed with MXL_CLEANUP_ON_EXIT (G8)")
         CHECK_FALSE(std::filesystem::exists(root.file("gw")));
         CHECK(std::filesystem::exists(root.file("other/domain_def.json"))); // never another function's domain
     }
+    SUBCASE("cleanup enabled, but the directory holds other files")
+    {
+        app::Application gw(options(path, {{"MXL_CLEANUP_ON_EXIT", "true"}}));
+        REQUIRE(gw.start() == app::exitOk);
+        testutil::writeFile(root.file("gw/notes.txt"), "x");
+        gw.terminate(SIGTERM);
+        gw.shutdown();
+        CHECK(gw.exitCode() == app::exitSigterm);
+        CHECK_FALSE(std::filesystem::exists(root.file("gw/domain_def.json")));
+        CHECK(std::filesystem::exists(root.file("gw/notes.txt")));
+    }
     SUBCASE("cleanup enabled, but domain_def.json was replaced by someone else")
     {
         app::Application gw(options(path, {{"MXL_CLEANUP_ON_EXIT", "true"}}));

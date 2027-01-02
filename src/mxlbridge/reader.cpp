@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "mxlbridge/reader.hpp"
 
+#include <filesystem>
+
 #include <mxl/dataformat.h>
 
+#include "util/fs.hpp"
 #include "util/logging.hpp"
 #include "util/strings.hpp"
 
@@ -49,6 +52,13 @@ namespace mxlgw::mxlbridge
                 return MXL_ERR_UNKNOWN;
             }
             _instance = _claim->instance();
+        }
+        // Checked here, because MXL reads the file itself.
+        std::error_code ec;
+        if (auto const size = std::filesystem::file_size(_instance->path() + "/" + _flowId + ".mxl-flow/flow_def.json", ec);
+            !ec && size > util::maxDefinitionBytes)
+        {
+            return MXL_ERR_FLOW_INVALID;
         }
         auto status = ::mxlCreateFlowReader(_instance->get(), _flowId.c_str(), nullptr, &_reader);
         if (status != MXL_STATUS_OK)

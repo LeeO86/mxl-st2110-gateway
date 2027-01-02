@@ -309,6 +309,11 @@ Consequence: one more MTL patch to carry. Tested on an E810 in December 2026: th
 - Decision: warning `duplicate_label` in the log, `/readyz` and the UI.
 - Consequence: a gateway before this version refuses such a configuration file.
 
+### 2027-01-02 — Request bodies are limited in front of the routers; the gateway routes answer without nmos-cpp's finally handler
+- Context: a limit for request bodies has to sit in front of the handlers of cpprestsdk 2.10.19. nmos-cpp's finally handler adds `Access-Control-Allow-Origin: *` to every answer.
+- Decision: a first handler on every listener (`limitRequestBodies`) counts the body (1 MiB) and hands it on when it is complete, without waiting on a thread. A refused body ends the connection. The gateway routes reply themselves, so only `/x-nmos` keeps CORS.
+- Consequence: the limit applies to the NMOS APIs too. A browser that opens an `/api` address shows plain JSON.
+
 ## Dependencies
 
 | Dependency | Why | License |

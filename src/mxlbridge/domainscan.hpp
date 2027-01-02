@@ -62,6 +62,10 @@ namespace mxlgw::mxlbridge
         DomainEntry const* findById(util::Uuid const& id) const;
     };
 
+    /// Removes what MXL and the gateway put into a domain directory, and the directory itself when it is
+    /// empty then. Other files stay, a link is removed and not followed. False (errno) when the directory stays.
+    bool removeDomain(std::string const& domainPath);
+
     /// Scans `scanPath` (itself + direct subdirectories with a domain_def.json) plus the configured
     /// domains (§8.5). Pure filesystem work; never writes.
     ScanResult scanDomains(std::optional<std::string> const& scanPath, std::vector<ConfiguredDomainRef> const& configured);

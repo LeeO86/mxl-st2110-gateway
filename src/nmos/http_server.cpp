@@ -44,6 +44,7 @@ namespace mxlgw::nmosnode
                 // make_api_listener -> support_api adds the finally handler and CORS support.
                 _server->http_listeners.push_back(nmos::make_api_listener(tls.enabled, web::http::experimental::listener::host_wildcard, port, api, config,
                                                                           nmos::experimental::get_hsts(_model.settings), nmosGate()));
+                limitRequestBodies(*_server, nmosGate());
             }
 
             ~BareServer() override { stop(); }

@@ -63,6 +63,12 @@ namespace mxlgw::ops
         std::vector<Route> _routes;
     };
 
+    /// Whether a mutating request may come from this Origin: none (not a browser), or the host that the
+    /// browser asked for (Host, or X-Forwarded-Host behind a proxy). Upper and lower case are the same, 80
+    /// and 443 count as no port, and the scheme is not compared: behind an HTTPS proxy this server sees
+    /// only HTTP. `null` and anything unreadable are refused.
+    bool originAllowed(std::string const& origin, std::string const& host, std::string const& forwardedHost);
+
     /// Mutating /api requests: JSON content type and same-origin (§10).
     std::optional<HttpResponse> checkMutatingRequest(HttpRequest const& request);
 

@@ -3,9 +3,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <memory>
+#include <vector>
 
 #include "cpprest/http_utils.h"
 #include "nmos/api_utils.h"
+#include "nmos/server.h"
 #include "nmos/slog.h"
 #include "util/logging.hpp"
 
@@ -103,6 +106,115 @@ namespace mxlgw::nmosnode
             }
             return r;
         }
+
+        using namespace web::http::experimental::listener::api_router_using_declarations;
+
+        constexpr std::size_t maxBodyBytes = 1024 * 1024;
+
+        /// Answers in place of the handlers. VERIFIED: microsoft/cpprestsdk@v2.10.19
+        /// Release/src/http/listener/http_server_asio.cpp handle_body, do_response — an answer is sent when the
+        /// reading of the body has ended, and a body stream closed with an error ends it. What follows on the connection is the rest of the body, so it must close.
+        void refuse(http_request const& req, int status, std::string const& message)
+        {
+            auto const error = ops::HttpResponse::error(status, message);
+            http_response res(static_cast<web::http::status_code>(status));
+            res.headers().add(web::http::header_names::connection, U("close"));
+            res.set_body(error.body, error.contentType);
+            req.reply(res);
+            req._get_impl()->outstream().close(std::make_exception_ptr(web::http::http_exception(message)));
+        }
+
+        /// A body without an announced length: counted while it is read, then given to the handlers as a whole.
+        /// `done` instead of a chain of tasks: a body may come in very many small parts.
+        void receiveChunked(http_request const& req, std::shared_ptr<std::string> const& body, pplx::task_completion_event<bool> const& done)
+        {
+            auto const part = std::make_shared<std::vector<std::uint8_t>>(64 * 1024);
+            req.body()
+                .streambuf()
+                .getn(part->data(), part->size())
+                .then(
+                    [req, body, done, part](pplx::task<std::size_t> read)
+                    {
+                        std::size_t size = 0;
+                        try
+                        {
+                            size = read.get();
+                        }
+                        catch (std::exception const&)
+                        {
+                            refuse(req, 400, "the request body is not complete");
+                            done.set(false);
+                            return;
+                        }
+                        if (body->size() + size > maxBodyBytes)
+                        {
+                            refuse(req, 413, "a request has at most 1 MiB");
+                            done.set(false);
+                            return;
+                        }
+                        if (size > 0)
+                        {
+                            body->append(part->begin(), part->begin() + static_cast<std::ptrdiff_t>(size));
+                            receiveChunked(req, body, done);
+                            return;
+                        }
+                        auto request = req; // the same request
+                        bool const typed = request.headers().has(web::http::header_names::content_type);
+                        request.set_body(*body);
+                        if (!typed)
+                        {
+                            request.headers().remove(web::http::header_names::content_type);
+                        }
+                        done.set(true);
+                    });
+        }
+
+        /// The first handler of every request; false = answered.
+        pplx::task<bool> receiveBody(http_request req)
+        {
+            if (req.headers().has(web::http::header_names::transfer_encoding))
+            {
+                pplx::task_completion_event<bool> const done;
+                receiveChunked(req, std::make_shared<std::string>(), done);
+                return pplx::create_task(done);
+            }
+            if (req.headers().content_length() > maxBodyBytes)
+            {
+                refuse(req, 413, "a request has at most 1 MiB");
+                return pplx::task_from_result(false);
+            }
+            return req.content_ready().then(
+                [req](pplx::task<http_request> ready)
+                {
+                    try
+                    {
+                        ready.get();
+                        return true;
+                    }
+                    catch (std::exception const&) // cut off: a part of a body is not handled
+                    {
+                        refuse(req, 400, "the request body is not complete");
+                        return false;
+                    }
+                });
+        }
+    }
+
+    void limitRequestBodies(nmos::server& server, slog::base_gate& gate)
+    {
+        for (auto& listener : server.http_listeners)
+        {
+            for (auto const& [address, api] : server.api_routers)
+            {
+                if (address.second == listener.uri().port())
+                {
+                    api_router limited;
+                    limited.mount({}, [](http_request req, http_response, string_t const&, route_parameters const&) { return receiveBody(req); });
+                    limited.mount({}, api);
+                    nmos::support_api(listener, limited, gate); // in place of the handlers that make_api_listener set
+                }
+            }
+        }
     }
 
     slog::base_gate& nmosGate()
@@ -114,12 +226,12 @@ namespace mxlgw::nmosnode
     void mountGatewayRoutes(web::http::experimental::listener::api_router& api, ops::Router const& routes, nmos::settings const& settings,
                             slog::base_gate& gate, bool replaceFinallyHandler)
     {
-        using namespace web::http::experimental::listener::api_router_using_declarations;
         if (replaceFinallyHandler)
         {
             api.pop_back();
         }
-        auto handler = [&routes](http_request req, http_response res, utility::string_t const&, route_parameters const&) -> pplx::task<bool>
+        auto const hsts = nmos::experimental::get_hsts(settings);
+        auto handler = [&routes, hsts](http_request req, http_response res, utility::string_t const&, route_parameters const&) -> pplx::task<bool>
         {
             auto request = toRequest(req);
             auto response = routes.dispatch(request);
@@ -132,7 +244,12 @@ namespace mxlgw::nmosnode
             {
                 res.headers()[name] = value;
             }
-            if (request.method == "HEAD")
+            if (hsts)
+            {
+                res.headers().add(web::http::experimental::header_names::strict_transport_security, web::http::experimental::make_hsts_header(*hsts));
+            }
+            // nmos-cpp turns a HEAD request into GET and marks it.
+            if (web::http::has_header_value(req.headers(), nmos::details::actual_method, methods::HEAD))
             {
                 res.headers().set_content_type(response->contentType);
             }
@@ -140,7 +257,9 @@ namespace mxlgw::nmosnode
             {
                 res.set_body(response->body, response->contentType);
             }
-            return pplx::task_from_result(true);
+            // Not through nmos-cpp's finally handler, which adds CORS headers for any origin.
+            req.reply(res);
+            return pplx::task_from_result(false);
         };
         for (auto const& prefix : routes.mounts())
         {
@@ -148,7 +267,7 @@ namespace mxlgw::nmosnode
         }
         if (replaceFinallyHandler)
         {
-            nmos::add_api_finally_handler(api, nmos::experimental::get_hsts(settings), gate);
+            nmos::add_api_finally_handler(api, hsts, gate);
         }
     }
 }

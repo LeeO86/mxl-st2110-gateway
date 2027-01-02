@@ -944,9 +944,8 @@ TEST_CASE("pipeline: unknown domain is accepted and waited for; format mismatch 
 
 namespace
 {
-    /// Rewrites frame_height in a flow's flow_def.json, so the definition passes the format check while
-    /// the flow's grains keep the size they were created with.
-    void claimHeight(std::string const& domainPath, util::Uuid const& flowId, int height)
+    /// Rewrites a flow's flow_def.json.
+    void editDefinition(std::string const& domainPath, util::Uuid const& flowId, std::function<std::string(nlohmann::json)> const& edit)
     {
         auto const defPath = std::filesystem::path(domainPath) / (flowId.toString() + ".mxl-flow") / "flow_def.json";
         REQUIRE(waitFor([&] { return std::filesystem::exists(defPath); }, 3s));
@@ -955,12 +954,100 @@ namespace
             std::ifstream in(defPath);
             def = nlohmann::json::parse(in);
         }
-        REQUIRE(def.value("frame_height", 0) != height);
-        def["frame_height"] = height;
         std::filesystem::permissions(defPath, std::filesystem::perms::owner_write, std::filesystem::perm_options::add);
         std::ofstream out(defPath, std::ios::trunc);
-        out << def.dump();
+        out << edit(std::move(def));
     }
+
+    /// Changes frame_height, so the definition passes the format check while the flow's grains keep the size
+    /// they were created with.
+    void claimHeight(std::string const& domainPath, util::Uuid const& flowId, int height)
+    {
+        editDefinition(domainPath, flowId,
+                       [&](nlohmann::json def)
+                       {
+                           REQUIRE(def.value("frame_height", 0) != height);
+                           def["frame_height"] = height;
+                           return def.dump();
+                       });
+    }
+}
+
+TEST_CASE("pipeline: a flow definition is checked (length, rate, size): format_mismatch, and retried")
+{
+    nlohmann::json groups = nlohmann::json::array();
+    groups.push_back(
+        {{"uid", testutil::uid(540)}, {"label", "DEF"}, {"direction", "egress"}, {"domain", "main"}, {"video", {videoJson(541, "DEF V", "239.30.0.7")}}});
+    Harness h(groups);
+    mxlbridge::PatternConfig pc;
+    pc.videoFlow = util::uuidV4();
+    pc.video.rate = {25, 1};
+    mxlbridge::PatternWriter source(h.main.instance, pc);
+    source.start();
+    nlohmann::json good;
+    std::function<std::string(nlohmann::json)> edit;
+    SUBCASE("length")
+    {
+        edit = [&](nlohmann::json def)
+        {
+            good = def;
+            return def.dump() + std::string(64 * 1024, ' ');
+        };
+    }
+    SUBCASE("rate")
+    {
+        edit = [&](nlohmann::json def)
+        {
+            good = def;
+            def["grain_rate"] = {{"numerator", 0}, {"denominator", 0}};
+            return def.dump();
+        };
+    }
+    SUBCASE("height")
+    {
+        edit = [&](nlohmann::json def)
+        {
+            good = def;
+            def["frame_height"] = 1e300;
+            return def.dump();
+        };
+    }
+    editDefinition(h.main.path, *pc.videoFlow, edit);
+    h.groups->setMxlReceiver(uuidOf(541), {true, h.main.id, pc.videoFlow});
+    REQUIRE(waitFor([&] { return h.essence(541).state.reason == "format_mismatch"; }, 5s));
+    CHECK(h.essence(541).grainsRead == 0);
+    editDefinition(h.main.path, *pc.videoFlow, [&](nlohmann::json const&) { return good.dump(); });
+    CHECK(waitFor([&] { return h.essence(541).grainsRead > 5; }, 10s));
+    source.stop();
+}
+
+TEST_CASE("pipeline: a read offset longer than the history of the flow is limited to it (§5.7)")
+{
+    // 160 ms of history: 4 grains at 25p.
+    auto video = videoJson(551, "OFF V", "239.30.0.8");
+    auto audio = audioJson(552, "OFF A", "239.30.0.9");
+    video["read_offset_grains"] = 4;
+    audio["read_offset_grains"] = 4;
+    nlohmann::json groups = nlohmann::json::array();
+    groups.push_back({{"uid", testutil::uid(550)}, {"label", "OFF"}, {"direction", "egress"}, {"domain", "main"}, {"video", {video}}, {"audio", {audio}}});
+    Harness h(groups);
+    mxlbridge::PatternConfig pc;
+    pc.videoFlow = util::uuidV4();
+    pc.audioFlow = util::uuidV4();
+    pc.video.rate = {25, 1};
+    pc.audio.channels = 2;
+    mxlbridge::PatternWriter source(h.main.instance, pc);
+    source.start();
+    h.groups->setMxlReceiver(uuidOf(551), {true, h.main.id, pc.videoFlow});
+    h.groups->setMxlReceiver(uuidOf(552), {true, h.main.id, pc.audioFlow});
+    CHECK(waitFor([&] { return h.essence(551).grainsRead > 25; }, 5s));
+    CHECK(waitFor([&] { return h.essence(552).grainsRead > 1000; }, 5s));
+    auto const videoLate = h.essence(551).lateReads;
+    auto const audioLate = h.essence(552).lateReads;
+    std::this_thread::sleep_for(1s);
+    CHECK(h.essence(551).lateReads == videoLate);
+    CHECK(h.essence(552).lateReads == audioLate);
+    source.stop();
 }
 
 TEST_CASE("egress: a video grain fits when it holds one field (interlaced) or the frame (progressive)")

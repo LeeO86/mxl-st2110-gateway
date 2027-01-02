@@ -275,7 +275,9 @@ Every field shows its provenance (default / file / environment); server-side val
 | `/api/v1/preflight`, `/api/v1/logs` | GET | preflight results, last log lines |
 | `/api/v1/restart` | POST | graceful exit 0 for the supervisor to restart |
 
-NMOS: IS-04 Node API and IS-05 Connection API at `/x-nmos/node/v1.3/`, `/x-nmos/connection/v1.1|v1.2/` on the MXL node (`NMOS_PORT`) and on the ST 2110 node (`NMOS_PORT + 1`). Mutating `/api` requests need `Content-Type: application/json` and are rejected cross-origin. There is no authentication: restrict the management network.
+NMOS: IS-04 Node API and IS-05 Connection API at `/x-nmos/node/v1.3/`, `/x-nmos/connection/v1.1|v1.2/` on the MXL node (`NMOS_PORT`) and on the ST 2110 node (`NMOS_PORT + 1`). Mutating `/api` requests need `Content-Type: application/json` and have at most 1 MiB, like every request body (413 above that).
+
+There is no authentication: restrict the management network, or use a proxy with a login. A browser page of another site can neither change anything in `/api` (403) nor read it (no CORS headers; `/x-nmos` keeps CORS for controllers in a browser). The `Origin` must be the `Host` or the `X-Forwarded-Host` of the request, so a reverse proxy must pass one of them as the browser sent it, with a port other than 80 and 443 (nginx: `proxy_set_header Host $http_host;`). Requests without an `Origin` (scripts, probes) are accepted.
 
 Health: `/livez` (process alive; 503 with the thread names when a media thread made no progress for 10 s, never because of a missing input or registry), `/readyz` (200 only when serving: the config is valid, MTL is up, PTP is locked unless `require_lock=false`, the clock offset is within `ptp.max_offset_ns`, all configured domains are usable and — for each node with a configured registry — the node has been registered at least once since the start; essences waiting for flows do not count; a registry that is lost later keeps 200, the body then has `"nmos_registered": false` and the warning `nmos_registration_lost` or `st2110_nmos_registration_lost`, and `mxl_st2110_gateway_nmos_registered` is 0 for that node; `shutting_down` during the shutdown), `/statusz` (text), `/metrics` (Prometheus, prefix `mxl_st2110_gateway_`).
 
@@ -289,7 +291,7 @@ Health: `/livez` (process alive; 503 with the thread names when a media thread m
 | `78` | configuration or environment error (invalid file or variable, conflicting aliases, preflight failure, unusable MXL domain); the reason is logged every time |
 | `130` / `143` | stopped by `SIGINT` / `SIGTERM` after the graceful shutdown |
 
-On `SIGTERM` (`docker stop`, pod deletion) the gateway, within `SHUTDOWN_TIMEOUT_S` (default 10 s): stops the MTL sessions and releases every MXL writer and reader; removes all its NMOS resources so the registries receive DELETEs (node last; at most 3 s); closes its listeners; releases MXL and MTL; with `MXL_CLEANUP_ON_EXIT=true` removes its own output domain(s) — only directories whose `domain_def.json` carries the gateway's id and in which no other process writes; then exits 143. After the timeout it exits 143 regardless. Give the orchestrator a longer grace period (`stop_grace_period: 15s`, `terminationGracePeriodSeconds: 15`).
+On `SIGTERM` (`docker stop`, pod deletion) the gateway, within `SHUTDOWN_TIMEOUT_S` (default 10 s): stops the MTL sessions and releases every MXL writer and reader; removes all its NMOS resources so the registries receive DELETEs (node last; at most 3 s); closes its listeners; releases MXL and MTL; with `MXL_CLEANUP_ON_EXIT=true` removes its own output domain(s) — only directories whose `domain_def.json` carries the gateway's id and in which no other process writes; files that are not MXL's stay, and then the directory too; then exits 143. After the timeout it exits 143 regardless. Give the orchestrator a longer grace period (`stop_grace_period: 15s`, `terminationGracePeriodSeconds: 15`).
 
 ## Users and permissions
 
